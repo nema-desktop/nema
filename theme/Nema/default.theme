@@ -1,6 +1,7 @@
 # Nema: the default IceWM theme of Nema Desktop.
 # Flat, dark blue with a teal accent. The Start button is taskbar/start.xpm
-# (the Nema wordmark); regenerate it with tools/gen-assets.sh. The title bar
+# (the Nema wordmark, used when IceWM's own Start button is enabled); regenerate it
+# with tools/gen-assets.sh. The title bar
 # button images (close, maximize, ...) come from tools/gen-titlebar-glyphs.py.
 ThemeAuthor="Helwan Linux"
 ThemeDescription="Nema Desktop: flat dark blue with a teal accent"
@@ -32,6 +33,7 @@ ActiveWorkspaceFontNameXft="sans-serif:size=10:bold"
 ClockFontNameXft="sans-serif:size=10:bold"
 InputFontNameXft="sans-serif:size=10"
 ListBoxFontNameXft="sans-serif:size=10"
+ToolButtonFontNameXft="sans-serif:size=11:bold"
 QuickSwitchFontNameXft="sans-serif:size=11:bold"
 
 # Palette:  navy #233448  panel #2f465f  highlight #3d6584  teal #58C2B2
@@ -52,8 +54,8 @@ ColorNormalButton="#2f465f"
 ColorNormalButtonText="#F4F7FA"
 ColorActiveButton="#3d6584"
 ColorActiveButtonText="#FFFFFF"
-ColorToolButton="#2f465f"
-ColorToolButtonText="#F4F7FA"
+ColorToolButton="#2c4560"
+ColorToolButtonText="#FFFFFF"
 ColorQuickSwitch="#1d2a39"
 ColorQuickSwitchText="#F4F7FA"
 ColorQuickSwitchActive="#58C2B2"

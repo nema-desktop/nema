@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.0
+
+- **Nema Start**: Nema's own application menu (`nema-start`, Python + GTK 3).
+  Instant search, favorites, recent apps, categories, calculator, command runner,
+  power buttons, full keyboard use, Arabic labels and right-to-left layout.
+- It opens from the new **Nema** button (the first button of the taskbar), `Alt+F1`,
+  `Ctrl+Esc` and `Super+Space`. It stays in memory, hidden, so that it opens
+  instantly; `NEMA_START_RESIDENT=0` makes it start on demand.
+- IceWM's own Start button is off by default; the classic menu moves to `Ctrl+Alt+Esc`.
+  The Show Desktop and window-list buttons are replaced by `Super+D` and the taskbar.
+- `nema-doctor` checks Nema Start and its Python/GTK requirements.
+- New dependencies: `python`, `python-gobject`, `gtk3`, `librsvg`.
+
 ## 1.0.0
 
 First release.

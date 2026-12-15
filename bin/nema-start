@@ -1,0 +1,883 @@
+#!/usr/bin/env python3
+"""nema-start: Nema Start, the application menu of Nema Desktop.
+
+A small, fast launcher: instant search, categories, favorites, recent apps,
+a calculator, a command runner and the power buttons. It reads the installed
+applications from the standard .desktop files, so it needs no configuration.
+
+Usage: nema-start [--toggle | --show | --hide | --daemon | --quit | --version]
+"""
+import ast
+import ctypes
+import json
+import operator
+import os
+import re
+import socket
+import subprocess
+import sys
+import time
+
+VERSION = "1.1.0"
+APP_ID = "org.helwan.NemaStart"
+COMMANDS = ("--toggle", "--show", "--hide", "--daemon", "--quit")
+USAGE = """Usage: nema-start [option]
+
+  (no option)  open Nema Start, or close it if it is already open
+  --show       open it          --hide   close it
+  --daemon     keep it in memory, hidden, so that it opens instantly
+  --quit       stop a running instance
+  --version    print the version
+"""
+
+if len(sys.argv) > 1:
+    if sys.argv[1] in ("-V", "--version"):
+        print("Nema Start " + VERSION)
+        sys.exit(0)
+    if sys.argv[1] in ("-h", "--help"):
+        print(USAGE)
+        sys.exit(0)
+    if sys.argv[1] not in COMMANDS:
+        sys.stderr.write(USAGE)
+        sys.exit(2)
+
+os.environ.setdefault("NO_AT_BRIDGE", "1")          # no accessibility bus: faster start
+CMD = sys.argv[1] if len(sys.argv) > 1 else "--toggle"
+SOCK = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp",
+                    "nema-start-%d.sock" % os.getuid())
+
+
+def send_command(cmd):
+    """Hand the command to a running instance. Cheap: GTK is not even loaded."""
+    import socket
+    conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    conn.settimeout(1.0)
+    try:
+        conn.connect(SOCK)
+        conn.sendall(cmd.encode() + b"\n")
+        conn.recv(16)
+        return True
+    except OSError:
+        return False
+    finally:
+        conn.close()
+
+
+if send_command(CMD):
+    sys.exit(0)
+
+try:  # name the process "nema-start" so that pgrep/killall find it
+    ctypes.CDLL(None).prctl(15, b"nema-start", 0, 0, 0)
+except Exception:
+    pass
+
+try:
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango
+except Exception as exc:  # pragma: no cover
+    sys.stderr.write("nema-start needs python-gobject and gtk3: %s\n" % exc)
+    sys.exit(1)
+
+# --------------------------------------------------------------- text ----
+LANG = (os.environ.get("LC_ALL") or os.environ.get("LC_MESSAGES")
+        or os.environ.get("LANG") or "")
+AR = LANG.startswith("ar")
+
+TEXT = {  # key: (English, Arabic)
+    "title": ("Nema Start", "Nema Start"),
+    "search": ("Search apps, or type a command or a sum", "ابحث في التطبيقات، أو اكتب أمراً أو عملية حسابية"),
+    "fav": ("Favorites", "المفضلة"),
+    "recent": ("Recent", "الأخيرة"),
+    "all": ("All apps", "كل التطبيقات"),
+    "Multimedia": ("Multimedia", "الوسائط"),
+    "Development": ("Development", "البرمجة"),
+    "Education": ("Education", "التعليم"),
+    "Games": ("Games", "الألعاب"),
+    "Graphics": ("Graphics", "الرسوميات"),
+    "Internet": ("Internet", "الإنترنت"),
+    "Office": ("Office", "المكتب"),
+    "Science": ("Science", "العلوم"),
+    "Settings": ("Settings", "الإعدادات"),
+    "System": ("System", "النظام"),
+    "Utilities": ("Utilities", "الأدوات"),
+    "Other": ("Other", "أخرى"),
+    "no_fav": ("No favorites yet. Right-click an app to add it.",
+               "لا توجد مفضلة بعد. اضغط بزر الفأرة الأيمن على تطبيق لإضافته."),
+    "no_recent": ("Apps you open will appear here.", "التطبيقات التي تفتحها ستظهر هنا."),
+    "run": ("Run: ", "تشغيل: "),
+    "copy": ("Press Enter to copy the result", "اضغط Enter لنسخ النتيجة"),
+    "add_fav": ("Add to favorites", "إضافة إلى المفضلة"),
+    "del_fav": ("Remove from favorites", "إزالة من المفضلة"),
+    "lock": ("Lock", "قفل الشاشة"),
+    "logout": ("Log out", "تسجيل الخروج"),
+    "suspend": ("Suspend", "سكون"),
+    "reboot": ("Restart", "إعادة التشغيل"),
+    "poweroff": ("Shut down", "إيقاف التشغيل"),
+}
+
+
+def tr(key):
+    return TEXT[key][1 if AR else 0]
+
+
+# ------------------------------------------------------------- helpers ----
+_DIGITS = {ord(c): str(i) for i, c in enumerate("٠١٢٣٤٥٦٧٨٩")}
+_DIGITS.update({ord(c): str(i) for i, c in enumerate("۰۱۲۳۴۵۶۷۸۹")})
+_ARABIC = {ord(c): "ا" for c in "أإآٱ"}
+_ARABIC.update({ord("ى"): "ي", 0x640: None})
+for _cp in range(0x64B, 0x660):  # Arabic diacritics
+    _ARABIC[_cp] = None
+
+
+def norm(text):
+    """Casefold, and make Arabic search tolerant (diacritics, alef forms)."""
+    return (text or "").translate(_ARABIC).casefold()
+
+
+_BIN = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+        ast.Div: operator.truediv, ast.Mod: operator.mod,
+        ast.FloorDiv: operator.floordiv, ast.Pow: operator.pow}
+_UN = {ast.USub: operator.neg, ast.UAdd: operator.pos}
+_CALC_RE = re.compile(r"^=?[\d\s().+\-*/%^]+$")
+_OP_RE = re.compile(r"[\d)]\s*[-+*/%^]\s*[\d(.\-+]")
+
+
+def _ev(node):
+    if isinstance(node, ast.Expression):
+        return _ev(node.body)
+    if (isinstance(node, ast.Constant) and not isinstance(node.value, bool)
+            and isinstance(node.value, (int, float))):
+        return node.value
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _UN:
+        return _UN[type(node.op)](_ev(node.operand))
+    if isinstance(node, ast.BinOp) and type(node.op) in _BIN:
+        left, right = _ev(node.left), _ev(node.right)
+        if isinstance(node.op, ast.Pow) and abs(right) > 1000:
+            raise ValueError("exponent too large")
+        return _BIN[type(node.op)](left, right)
+    raise ValueError("unsupported")
+
+
+def calculate(query):
+    """Return the result of an arithmetic query as a string, or None."""
+    q = query.translate(_DIGITS).strip()
+    if not _CALC_RE.match(q) or not (q.startswith("=") or _OP_RE.search(q)):
+        return None
+    try:
+        value = _ev(ast.parse(q.lstrip("=").replace("^", "**"), mode="eval"))
+        if isinstance(value, float):
+            if value != value or value in (float("inf"), float("-inf")):
+                return None
+            return "%.10g" % value
+        return str(value)
+    except Exception:
+        return None
+
+
+CATEGORIES = [  # first match wins, so "Settings" comes before "System"
+    ("Settings", {"Settings", "DesktopSettings", "HardwareSettings"}),
+    ("Multimedia", {"AudioVideo", "Audio", "Video", "Player", "Recorder"}),
+    ("Development", {"Development"}),
+    ("Education", {"Education"}),
+    ("Games", {"Game"}),
+    ("Graphics", {"Graphics"}),
+    ("Internet", {"Network", "WebBrowser", "Email"}),
+    ("Office", {"Office"}),
+    ("Science", {"Science"}),
+    ("System", {"System", "Monitor", "PackageManager"}),
+    ("Utilities", {"Utility", "Accessories"}),
+]
+DEFAULT_FAVORITES = ["hel-terminal", "nemo", "hel-compress", "hpi", "firefox",
+                     "chromium", "org.mozilla.firefox", "code"]
+
+
+def state_path():
+    base = os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+    return os.path.join(base, "nema", "start.json")
+
+
+def load_state():
+    try:
+        with open(state_path()) as handle:
+            data = json.load(handle)
+        if isinstance(data, dict):
+            data.setdefault("favorites", None)
+            data.setdefault("usage", {})
+            return data
+    except (OSError, ValueError):
+        pass
+    return {"favorites": None, "usage": {}}
+
+
+def save_state(state):
+    path = state_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w") as handle:
+            json.dump(state, handle)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+class Entry:
+    """One installed application."""
+
+    def __init__(self, app):
+        self.app = app
+        self.id = app.get_id() or ""
+        self.name = app.get_display_name() or self.id
+        self.name_n = norm(self.name)
+        self.words = self.name_n.replace("-", " ").replace("_", " ").split()
+        self.generic_n = norm(getattr(app, "get_generic_name", lambda: "")() or "")
+        self.comment_n = norm(app.get_description() or "")
+        keywords = getattr(app, "get_keywords", lambda: [])() or []
+        self.keywords_n = [norm(k) for k in keywords]
+        self.exec_n = norm(os.path.basename((app.get_executable() or "")))
+        cats = set((getattr(app, "get_categories", lambda: "")() or "").split(";"))
+        self.category = "Other"
+        for name, members in CATEGORIES:
+            if cats & members:
+                self.category = name
+                break
+
+
+def match_score(entry, query_tokens):
+    """0 = no match; higher is better. Every token has to match."""
+    total = 0
+    for tok in query_tokens:
+        if entry.name_n == tok:
+            s = 1000
+        elif entry.name_n.startswith(tok):
+            s = 800
+        elif any(w.startswith(tok) for w in entry.words):
+            s = 600
+        elif tok in entry.name_n:
+            s = 400
+        elif tok in entry.generic_n:
+            s = 300
+        elif any(tok in k for k in entry.keywords_n):
+            s = 250
+        elif tok in entry.comment_n:
+            s = 150
+        elif tok in entry.exec_n:
+            s = 100
+        else:
+            return 0
+        total += s
+    return total // len(query_tokens)
+
+
+CSS = b"""
+window.nema-start { background-color: #1d2a39; color: #F4F7FA;
+  border: 1px solid rgba(88,194,178,0.55); }
+window.nema-start.rounded { border-radius: 12px; }
+.nema-start .title { font-weight: bold; font-size: 14px; color: #F4F7FA; }
+.nema-start .user { color: #9FB0BF; }
+.nema-start entry { background-color: #233448; color: #F4F7FA; caret-color: #58C2B2;
+  border: 1px solid #2f465f; border-radius: 8px; padding: 8px 10px; min-height: 22px; }
+.nema-start entry:focus { border-color: #58C2B2; }
+.nema-start list, .nema-start scrolledwindow, .nema-start viewport { background-color: transparent; }
+.nema-start row { padding: 5px 10px; border-radius: 8px; color: #F4F7FA; }
+.nema-start row:hover { background-color: #2a3f56; }
+.nema-start row:selected { background-color: #58C2B2; color: #0F1B27; }
+.nema-start row:selected label { color: #0F1B27; }
+.nema-start .comment { color: #9FB0BF; font-size: 11px; }
+.nema-start row:selected .comment { color: #1f4a47; }
+.nema-start .fav { color: #58C2B2; }
+.nema-start .hint { color: #9FB0BF; padding: 18px 10px; }
+.nema-start .sidebar row { padding: 8px 12px; }
+.nema-start separator { background-color: #2f465f; min-width: 1px; min-height: 1px; }
+.nema-start button.power { background: transparent; border: none; box-shadow: none;
+  border-radius: 8px; padding: 6px 10px; color: #F4F7FA; }
+.nema-start button.power:hover { background-color: #2a3f56; }
+.nema-start button.danger:hover { background-color: #6a2f3b; }
+"""
+
+
+class AppRow(Gtk.ListBoxRow):
+    def __init__(self, entry=None, kind="app", title="", subtitle="", gicon=None):
+        super().__init__()
+        self.entry = entry
+        self.kind = kind          # app | calc | run | hint
+        self.rank = 0
+        self.show_row = False
+        box = Gtk.Box(spacing=12)
+        self.image = Gtk.Image()
+        self.image.set_pixel_size(32)
+        if gicon is not None:
+            self.image.set_from_gicon(gicon, Gtk.IconSize.DND)
+        elif kind != "hint":
+            self.image.set_from_icon_name("application-x-executable", Gtk.IconSize.DND)
+        if kind != "hint":
+            box.pack_start(self.image, False, False, 0)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.title = Gtk.Label(label=title, xalign=0)
+        self.title.set_ellipsize(Pango.EllipsizeMode.END)
+        self.subtitle = Gtk.Label(label=subtitle, xalign=0)
+        self.subtitle.set_ellipsize(Pango.EllipsizeMode.END)
+        self.subtitle.get_style_context().add_class("comment")
+        if kind == "hint":
+            self.title.get_style_context().add_class("hint")
+            self.title.set_line_wrap(True)
+        text.pack_start(self.title, False, False, 0)
+        text.pack_start(self.subtitle, False, False, 0)
+        box.pack_start(text, True, True, 0)
+        self.star = Gtk.Label(label="★")
+        self.star.get_style_context().add_class("fav")
+        self.star.set_no_show_all(True)
+        box.pack_end(self.star, False, False, 0)
+        self.add(box)
+        if kind == "hint":
+            self.set_selectable(False)
+            self.set_activatable(False)
+        self.set_no_show_all(False)
+        self.show_all()
+        self.star.hide()
+        if not subtitle:
+            self.subtitle.hide()
+            self.subtitle.set_no_show_all(True)
+
+    def set_subtitle(self, text):
+        self.subtitle.set_text(text)
+        self.subtitle.set_no_show_all(False)
+        self.subtitle.set_visible(bool(text))
+
+
+class StartWindow(Gtk.ApplicationWindow):
+    WIDTH, HEIGHT = 560, 640
+
+    def __init__(self, app):
+        super().__init__(application=app, title=tr("title"))
+        self.app = app
+        self.state = load_state()
+        self.query = ""
+        self.cat = "fav"
+        self.visible_rows = []
+        self.menu_open = False
+        self.set_decorated(False)
+        self.set_resizable(False)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_keep_above(True)
+        self.set_role("nema-start")
+        self.get_style_context().add_class("nema-start")
+        screen = self.get_screen()
+        visual = screen.get_rgba_visual()
+        if visual is not None and screen.is_composited():
+            self.set_visual(visual)
+            self.get_style_context().add_class("rounded")
+
+        self._build_ui()
+        self._load_apps()
+        self._resolve_favorites()
+        self._build_sidebar()
+        self.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        self.connect("button-press-event", self._on_button)
+        self.connect("key-press-event", self._on_key)
+        self.connect("notify::is-active", self._on_active)
+        self.connect("delete-event", lambda *_: self.hide() or True)
+
+    # ---- layout
+    def _build_ui(self):
+        root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        root.set_border_width(14)
+        self.add(root)
+
+        header = Gtk.Box(spacing=10)
+        for path in ("/usr/share/pixmaps/nema.svg",
+                     os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                  "..", "assets", "nema.svg")):
+            try:
+                pix = GdkPixbuf.Pixbuf.new_from_file_at_size(path, 28, 28)
+                header.pack_start(Gtk.Image.new_from_pixbuf(pix), False, False, 0)
+                break
+            except Exception:
+                continue
+        title = Gtk.Label(label=tr("title"), xalign=0)
+        title.get_style_context().add_class("title")
+        header.pack_start(title, True, True, 0)
+        user = Gtk.Label(label=GLib.get_real_name() if GLib.get_real_name() != "Unknown"
+                         else GLib.get_user_name())
+        user.get_style_context().add_class("user")
+        header.pack_end(user, False, False, 0)
+        root.pack_start(header, False, False, 0)
+
+        self.search = Gtk.SearchEntry()
+        self.search.set_placeholder_text(tr("search"))
+        self.search.connect("changed", lambda *_: self.refresh())
+        self.search.connect("activate", lambda *_: self._activate_selected())
+        root.pack_start(self.search, False, False, 0)
+
+        body = Gtk.Box(spacing=8)
+        self.sidebar = Gtk.ListBox()
+        self.sidebar.get_style_context().add_class("sidebar")
+        self.sidebar.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.sidebar.set_size_request(150, -1)
+        self.sidebar.connect("row-selected", self._on_category)
+        body.pack_start(self.sidebar, False, False, 0)
+        body.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
+
+        self.scroller = Gtk.ScrolledWindow()
+        self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.listbox = Gtk.ListBox()
+        self.listbox.set_selection_mode(Gtk.SelectionMode.SINGLE)
+        self.listbox.set_activate_on_single_click(True)
+        self.listbox.set_filter_func(lambda row: row.show_row)
+        self.listbox.set_sort_func(lambda a, b: a.rank - b.rank)
+        self.listbox.connect("row-activated", lambda _lb, row: self._activate(row))
+        self.listbox.connect("button-press-event", self._on_list_click)
+        self.scroller.add(self.listbox)
+        body.pack_start(self.scroller, True, True, 0)
+        root.pack_start(body, True, True, 0)
+
+        bar = Gtk.Box(spacing=2)
+        for action, icon, danger in (("lock", "system-lock-screen-symbolic", False),
+                                     ("suspend", "system-suspend-symbolic", False),
+                                     ("logout", "system-log-out-symbolic", False),
+                                     ("reboot", "system-reboot-symbolic", True),
+                                     ("poweroff", "system-shutdown-symbolic", True)):
+            if Gtk.IconTheme.get_default().has_icon(icon):
+                button = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR)
+            else:
+                button = Gtk.Button(label=tr(action))
+            button.set_tooltip_text(tr(action))
+            button.set_relief(Gtk.ReliefStyle.NONE)
+            ctx = button.get_style_context()
+            ctx.add_class("power")
+            if danger:
+                ctx.add_class("danger")
+            button.connect("clicked", lambda _b, a=action: self._power(a))
+            bar.pack_start(button, False, False, 0)
+        root.pack_start(Gtk.Separator(), False, False, 0)
+        root.pack_start(bar, False, False, 0)
+
+    def _load_apps(self):
+        self.entries = []
+        for app in Gio.AppInfo.get_all():
+            try:
+                if not app.should_show():
+                    continue
+            except Exception:
+                continue
+            self.entries.append(Entry(app))
+        self.entries.sort(key=lambda e: e.name_n)
+        self.by_id = {e.id: e for e in self.entries}
+        self.rows = []
+        for entry in self.entries:
+            row = AppRow(entry, "app", entry.name,
+                         entry.app.get_description() or "", entry.app.get_icon())
+            entry.row = row
+            self.rows.append(row)
+            self.listbox.add(row)
+        self.calc_row = AppRow(None, "calc", "", tr("copy"),
+                               Gio.ThemedIcon.new("accessories-calculator"))
+        self.run_row = AppRow(None, "run", "", "",
+                              Gio.ThemedIcon.new("system-run"))
+        self.hint_row = AppRow(None, "hint", "")
+        for row in (self.calc_row, self.run_row, self.hint_row):
+            self.listbox.add(row)
+
+    def _resolve_favorites(self):
+        if self.state.get("favorites") is None:
+            found = []
+            for wanted in DEFAULT_FAVORITES:
+                for entry in self.entries:
+                    base = entry.id[:-8] if entry.id.endswith(".desktop") else entry.id
+                    if base.lower() == wanted and entry.id not in found:
+                        found.append(entry.id)
+            self.state["favorites"] = found
+            save_state(self.state)
+        self._update_stars()
+
+    def _build_sidebar(self):
+        present = {e.category for e in self.entries}
+        keys = ["fav", "recent", "all"] + [n for n, _ in CATEGORIES if n in present]
+        if "Other" in present:
+            keys.append("Other")
+        for key in keys:
+            row = Gtk.ListBoxRow()
+            row.key = key
+            label = Gtk.Label(label=tr(key), xalign=0)
+            row.add(label)
+            row.show_all()
+            self.sidebar.add(row)
+        self.sidebar_rows = {r.key: r for r in self.sidebar.get_children()}
+
+    # ---- data
+    def favorites(self):
+        return self.state.get("favorites") or []
+
+    def recent_ids(self, limit=15):
+        usage = self.state["usage"]
+        ids = sorted((i for i in usage if i in self.by_id),
+                     key=lambda i: usage[i].get("last", 0), reverse=True)
+        return ids[:limit]
+
+    def _update_stars(self):
+        favs = set(self.favorites())
+        for row in self.rows:
+            if row.entry.id in favs:
+                row.star.show()
+            else:
+                row.star.hide()
+
+    def toggle_favorite(self, entry):
+        favs = list(self.favorites())
+        if entry.id in favs:
+            favs.remove(entry.id)
+        else:
+            favs.append(entry.id)
+        self.state["favorites"] = favs
+        save_state(self.state)
+        self._update_stars()
+        if self.cat == "fav" and not self.query:
+            self.refresh()
+
+    # ---- filtering
+    def refresh(self):
+        q = self.search.get_text().strip()
+        self.query = q
+        usage = self.state["usage"]
+        visible = []
+        special_top, special_bottom = [], []
+
+        if q:
+            tokens = [t for t in norm(q.translate(_DIGITS)).split() if t]
+            scored = []
+            for row in self.rows:
+                s = match_score(row.entry, tokens) if tokens else 0
+                if s:
+                    s += min(usage.get(row.entry.id, {}).get("count", 0), 20) * 3
+                    scored.append((s, row))
+            scored.sort(key=lambda t: (-t[0], t[1].entry.name_n))
+            visible = [r for _, r in scored]
+            result = calculate(q)
+            if result is not None:
+                self.calc_row.title.set_text("= " + result)
+                self.calc_row.result = result
+                special_top.append(self.calc_row)
+            self.run_row.title.set_text(tr("run") + q)
+            self.run_row.command = q
+            special_bottom.append(self.run_row)
+        else:
+            cat = self.cat
+            if cat == "fav":
+                visible = [self.by_id[i].row for i in self.favorites() if i in self.by_id]
+            elif cat == "recent":
+                visible = [self.by_id[i].row for i in self.recent_ids()]
+            elif cat == "all":
+                visible = list(self.rows)
+            else:
+                visible = [r for r in self.rows if r.entry.category == cat]
+            if not visible and cat in ("fav", "recent"):
+                self.hint_row.title.set_text(tr("no_fav" if cat == "fav" else "no_recent"))
+                special_bottom.append(self.hint_row)
+
+        ordered = special_top + visible + special_bottom
+        shown = set(ordered)
+        for i, row in enumerate(ordered):
+            row.rank = i
+            row.show_row = True
+        for row in self.rows + [self.calc_row, self.run_row, self.hint_row]:
+            if row not in shown:
+                row.show_row = False
+        self.visible_rows = [r for r in ordered if r.get_selectable()]
+        self.listbox.invalidate_filter()
+        self.listbox.invalidate_sort()
+        self.scroller.get_vadjustment().set_value(0)
+        if self.visible_rows:
+            self.listbox.select_row(self.visible_rows[0])
+        else:
+            self.listbox.unselect_all()
+
+    def _on_category(self, _box, row):
+        if row is None:
+            return
+        self.cat = row.key
+        if self.query:
+            self.search.set_text("")     # this refreshes the list
+        else:
+            self.refresh()
+
+    # ---- actions
+    def _launch(self, entry):
+        ctx = Gdk.Display.get_default().get_app_launch_context()
+        try:
+            entry.app.launch([], ctx)
+        except GLib.Error as exc:
+            self._notify("Nema Start", "%s: %s" % (entry.name, exc.message))
+            return
+        use = self.state["usage"].setdefault(entry.id, {"count": 0, "last": 0})
+        use["count"] += 1
+        use["last"] = int(time.time())
+        save_state(self.state)
+        self.hide_menu()
+
+    def _activate(self, row):
+        if row is None:
+            return
+        if row.kind == "app":
+            self._launch(row.entry)
+        elif row.kind == "calc":
+            clip = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+            clip.set_text(row.result, -1)
+            clip.store()
+            self.hide_menu()
+        elif row.kind == "run":
+            subprocess.Popen(["sh", "-c", row.command], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+            self.hide_menu()
+
+    def _activate_selected(self):
+        self._activate(self.listbox.get_selected_row())
+
+    def _power(self, action):
+        self.hide_menu()
+        try:
+            subprocess.Popen(["nema-power", action], start_new_session=True)
+        except OSError as exc:
+            self._notify("Nema Start", str(exc))
+
+    @staticmethod
+    def _notify(title, body):
+        try:
+            subprocess.Popen(["notify-send", "-a", "Nema", title, body])
+        except OSError:
+            sys.stderr.write("%s: %s\n" % (title, body))
+
+    # ---- events
+    def _on_list_click(self, listbox, event):
+        if event.button != 3:
+            return False
+        row = listbox.get_row_at_y(int(event.y))
+        if row is None or row.kind != "app":
+            return False
+        listbox.select_row(row)
+        menu = Gtk.Menu()
+        is_fav = row.entry.id in self.favorites()
+        item = Gtk.MenuItem(label=tr("del_fav" if is_fav else "add_fav"))
+        item.connect("activate", lambda *_: self.toggle_favorite(row.entry))
+        menu.append(item)
+        menu.show_all()
+        self.menu_open = True
+        self._release_pointer()      # the context menu needs the pointer for itself
+        menu.connect("hide", lambda *_: GLib.timeout_add(200, self._menu_closed))
+        menu.popup_at_pointer(event)
+        return True
+
+    def _menu_closed(self):
+        self.menu_open = False
+        if self.get_visible():
+            self._grab_pointer()
+        return False
+
+    def _on_key(self, _win, event):
+        key = event.keyval
+        if key == Gdk.KEY_Escape:
+            if self.search.get_text():
+                self.search.set_text("")
+            else:
+                self.hide_menu()
+            return True
+        if key in (Gdk.KEY_Down, Gdk.KEY_Up):
+            self._move(1 if key == Gdk.KEY_Down else -1)
+            return True
+        if key in (Gdk.KEY_Page_Down, Gdk.KEY_Page_Up):
+            self._move(8 if key == Gdk.KEY_Page_Down else -8)
+            return True
+        return False
+
+    def _move(self, delta):
+        rows = self.visible_rows
+        if not rows:
+            return
+        current = self.listbox.get_selected_row()
+        index = rows.index(current) if current in rows else -1
+        index = max(0, min(len(rows) - 1, index + delta))
+        self.listbox.select_row(rows[index])
+        GLib.idle_add(self._scroll_to, rows[index])
+
+    def _scroll_to(self, row):
+        alloc = row.get_allocation()
+        adj = self.scroller.get_vadjustment()
+        if alloc.y < adj.get_value():
+            adj.set_value(alloc.y)
+        elif alloc.y + alloc.height > adj.get_value() + adj.get_page_size():
+            adj.set_value(alloc.y + alloc.height - adj.get_page_size())
+        return False
+
+    def _grab_pointer(self):
+        """Catch clicks outside the window (IceWM does not move focus on a desktop click)."""
+        gdk_window = self.get_window()
+        if gdk_window is None or not self.get_visible():
+            return False
+        seat = Gdk.Display.get_default().get_default_seat()
+        seat.grab(gdk_window, Gdk.SeatCapabilities.POINTER, True, None, None, None)
+        return False
+
+    def _release_pointer(self):
+        try:
+            Gdk.Display.get_default().get_default_seat().ungrab()
+        except Exception:
+            pass
+
+    def _on_button(self, _win, event):
+        if self.menu_open:
+            return False
+        x, y = self.get_position()
+        width, height = self.get_size()
+        if not (x <= event.x_root < x + width and y <= event.y_root < y + height):
+            self.hide_menu()
+            return True
+        return False
+
+    def _on_active(self, *_):
+        if not self.is_active() and self.get_visible() and not self.menu_open:
+            GLib.timeout_add(150, self._hide_if_inactive)
+
+    def _hide_if_inactive(self):
+        if self.get_visible() and not self.is_active() and not self.menu_open:
+            self.hide_menu()
+        return False
+
+    # ---- show / hide
+    def _place(self):
+        display = Gdk.Display.get_default()
+        mon = display.get_primary_monitor() or display.get_monitor(0)
+        area, geo = mon.get_workarea(), mon.get_geometry()
+        width = min(self.WIDTH, area.width - 16)
+        height = min(self.HEIGHT, area.height - 16)
+        self.set_size_request(width, height)
+        self.resize(width, height)
+        x = area.x + 8
+        if area.y > geo.y:      # taskbar at the top
+            y = area.y + 8
+        else:                   # taskbar at the bottom (default)
+            y = area.y + area.height - height - 8
+        self.move(x, y)
+
+    def show_menu(self):
+        self.cat = "fav" if self.favorites() else "all"
+        self.search.set_text("")
+        row = self.sidebar_rows.get(self.cat)
+        if row is not None:
+            self.sidebar.select_row(row)
+        self.refresh()
+        self._place()
+        self.show_all()
+        self._update_stars()
+        self.present_with_time(Gtk.get_current_event_time() or int(time.time()))
+        self.search.grab_focus()
+        GLib.timeout_add(60, self._grab_pointer)
+
+    def hide_menu(self):
+        self._release_pointer()
+        self.hide()
+        self.app.window_hidden()
+
+
+class NemaStart(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.NON_UNIQUE)
+        self.win = None
+        self.resident = False
+        self.server = None
+
+    def do_startup(self):
+        Gtk.Application.do_startup(self)
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(
+            Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self._listen()
+
+    def do_shutdown(self):
+        if self.server is not None:
+            try:
+                os.unlink(SOCK)
+            except OSError:
+                pass
+        Gtk.Application.do_shutdown(self)
+
+    def _listen(self):
+        try:
+            os.unlink(SOCK)                      # stale socket of a dead instance
+        except OSError:
+            pass
+        try:
+            self.server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            self.server.bind(SOCK)
+            os.chmod(SOCK, 0o600)
+            self.server.listen(4)
+            self.server.setblocking(False)
+            GLib.io_add_watch(self.server.fileno(), GLib.IO_IN, self._on_connection)
+        except OSError as exc:
+            sys.stderr.write("nema-start: no control socket (%s)\n" % exc)
+            self.server = None
+
+    def _on_connection(self, _fd, _cond):
+        try:
+            conn, _ = self.server.accept()
+            conn.settimeout(0.5)
+            cmd = conn.recv(64).decode().strip()
+            conn.sendall(b"ok\n")
+            conn.close()
+            self.dispatch(cmd)
+        except OSError:
+            pass
+        return True
+
+    def do_activate(self):
+        self.dispatch(CMD)
+
+    def fast_exit(self):
+        """Leave at once; GTK's own shutdown can take over a second."""
+        try:
+            os.unlink(SOCK)
+        except OSError:
+            pass
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(0)
+
+    def dispatch(self, cmd):
+        if cmd == "--quit":
+            self.fast_exit()
+            return
+        if cmd == "--daemon" and not self.resident:
+            self.resident = True
+            self.hold()
+        if self.win is None and cmd != "--hide":
+            self.win = StartWindow(self)
+        if self.win is None:
+            if not self.resident:
+                self.fast_exit()
+            return
+        if cmd == "--daemon":
+            return
+        visible = self.win.get_visible()
+        if cmd == "--show" or (cmd == "--toggle" and not visible):
+            self.win.show_menu()
+        elif visible:
+            self.win.hide_menu()
+
+    def window_hidden(self):
+        if not self.resident:
+            self.fast_exit()
+
+
+def main():
+    if AR:  # do not depend on GTK's translation files to get right-to-left layout
+        Gtk.Widget.set_default_direction(Gtk.TextDirection.RTL)
+    GLib.set_prgname("nema-start")
+    GLib.set_application_name("Nema Start")
+    return NemaStart().run([sys.argv[0]])
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -3,7 +3,7 @@
 PREFIX  ?= /usr
 DESTDIR ?=
 
-BINS     = nema-session nema-power nema-volume nema-screenshot nema-reset nema-doctor
+BINS     = nema-start nema-session nema-power nema-volume nema-screenshot nema-reset nema-doctor
 SHARE    = $(DESTDIR)$(PREFIX)/share
 DEFAULTS = $(SHARE)/nema-desktop/defaults
 

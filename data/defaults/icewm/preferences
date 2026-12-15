@@ -23,10 +23,15 @@ ShowTaskBar=1
 TaskBarAtTop=0
 TaskBarAutoHide=0
 TaskBarDoubleHeight=0
-TaskBarShowStartMenu=1
+# The Start button is the "Nema" button of the toolbar, which opens Nema Start.
+# To go back to IceWM's own Start button (the Nema wordmark), set
+# TaskBarShowStartMenu=1 here; the IceWM menu is always available with Ctrl+Alt+Esc.
+TaskBarShowStartMenu=0
 ShowMenuButtonIcon=0
-TaskBarShowWindowListMenu=1
-TaskBarShowShowDesktopButton=1
+TaskBarShowWindowListMenu=0
+TaskBarShowShowDesktopButton=0
+KeySysMenu="Ctrl+Alt+Esc"
+KeySysShowDesktop="Super+d"
 TaskBarShowWorkspaces=1
 TaskBarShowWindows=1
 TaskBarShowAllWindows=0

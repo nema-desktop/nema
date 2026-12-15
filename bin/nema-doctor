@@ -38,7 +38,8 @@ check required nemo          "file manager"
 check required hel-terminal  "Helwan Terminal"
 check required hel-compress  "Helwan Compress"
 check required hpi           "HPI"
-check optional xdgmenumaker  "application menu"
+check required xdgmenumaker  "classic IceWM application menu"
+check required nema-start    "Nema Start (application menu)"
 echo
 echo "Session services"
 check required dunst         "notifications"
@@ -56,6 +57,17 @@ check required scrot         "screenshots"
 check required i3lock        "screen lock"
 check optional pactl         "volume keys (PulseAudio/PipeWire)"
 check optional xclip         "screenshots to clipboard"
+
+if python3 -c "import gi; gi.require_version('Gtk', '3.0'); from gi.repository import Gtk" >/dev/null 2>&1; then
+    echo "  [ok]       python-gobject + GTK 3   needed by Nema Start"
+else
+    echo "  [MISSING]  python-gobject + GTK 3   needed by Nema Start"; missing=$((missing + 1))
+fi
+if pgrep -u "$(id -u)" -x nema-start >/dev/null 2>&1; then
+    echo "  [ok]       Nema Start is running in memory (instant open)"
+else
+    echo "  [info]     Nema Start is not resident; it starts on demand (or NEMA_START_RESIDENT=0)"
+fi
 
 echo
 echo "Polkit authentication agent"

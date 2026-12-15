@@ -1,4 +1,4 @@
-# Nema Desktop 1.0.0
+# Nema Desktop 1.1.0
 
 Nema Desktop is a lightweight, integrated X11 desktop for Helwan Linux. It has its
 own session, its own configuration, its own theme and its own tools, and it uses
@@ -7,6 +7,30 @@ own session, its own configuration, its own theme and its own tools, and it uses
 Nema Desktop is not a fork of IceWM and does not replace it. IceWM does the window
 management; Nema is everything around it: the session launcher, the settings
 layout, the look, the helper tools and the integration with Helwan applications.
+
+## Nema Start
+
+Nema Start is Nema's own application menu: a small GTK 3 program (`nema-start`),
+not part of IceWM. The **Nema** button at the left of the taskbar opens it.
+
+- Instant search while you type: names, descriptions, keywords. Arabic search
+  ignores diacritics and alef variants.
+- Favorites (right-click an app), recent apps, and categories.
+- Type a sum such as `12*(3+4)` (Arabic digits work too) to get the result;
+  Enter copies it.
+- Type any command and press Enter to run it.
+- Lock, suspend, log out, restart and shut down buttons.
+- Full keyboard use: type, Up/Down, Enter, Esc. Right-to-left layout and Arabic
+  labels when the language is Arabic.
+- Closes when you click outside it or press Esc.
+
+It is kept in memory, hidden, so that it opens instantly (about 45 MB; set
+`NEMA_START_RESIDENT=0` in `nema.conf` to start it only on demand).
+
+Open it with the **Nema** button, `Alt+F1`, `Ctrl+Esc` or `Super+Space`.
+The classic IceWM menu is still available with `Ctrl+Alt+Esc`, and IceWM's own
+Start button (the Nema wordmark) comes back with `TaskBarShowStartMenu=1` in
+`~/.config/nema/icewm/preferences`.
 
 ## What makes it independent
 
@@ -27,6 +51,7 @@ layout, the look, the helper tools and the integration with Helwan applications.
 | Component | Role |
 | --- | --- |
 | IceWM | window manager, taskbar, workspaces |
+| Nema Start | application menu (Python + GTK 3) |
 | Nemo | file manager and desktop icons |
 | Picom | optional compositor |
 | Dunst | notifications (Nema style) |
@@ -34,7 +59,7 @@ layout, the look, the helper tools and the integration with Helwan applications.
 | polkit-gnome | password prompts for administrative tasks |
 | i3lock | screen lock |
 | scrot | screenshots |
-| XDGMenuMaker | application menu, generated from installed applications |
+| XDGMenuMaker | classic IceWM menu (`Ctrl+Alt+Esc`), generated from installed applications |
 | Helwan Terminal, Helwan Compress, HPI | Helwan application shortcuts |
 
 ## Install
@@ -59,6 +84,9 @@ existing accounts alike. Run `nema-doctor` at any time to check the installation
 
 | Keys | Action |
 | --- | --- |
+| `Alt+F1`, `Ctrl+Esc`, `Super+Space` | open Nema Start |
+| `Ctrl+Alt+Esc` | classic IceWM menu |
+| `Super+D` | show the desktop |
 | `Ctrl+Alt+T` | Helwan Terminal |
 | `Super+E` | Nemo |
 | `Ctrl+Alt+L`, `Super+L` | lock the screen |
@@ -79,6 +107,7 @@ Shortcuts live in `~/.config/nema/icewm/keys`.
 | `icewm/preferences` | taskbar and window-manager behaviour |
 | `icewm/keys`, `icewm/menu`, `icewm/toolbar` | shortcuts, Start menu, quick-launch bar |
 | `dunstrc`, `picom.conf` | notification style, compositor |
+| `~/.local/state/nema/start.json` | Nema Start favorites and usage (not a settings file) |
 | `autostart.d/` | put your own executable scripts here; they run at every login |
 
 Keyboard layouts default to `us,ar` with `Alt+Shift`. If you do not want Nema to
@@ -96,6 +125,7 @@ Logs are in `~/.cache/nema/` (`session.log`, `apps.log`).
 
 | Command | What it does |
 | --- | --- |
+| `nema-start` | Nema Start: `--show`, `--hide`, `--daemon` (keep in memory), `--quit` |
 | `nema-session` | starts the session (`--prepare` only creates or updates `~/.config/nema`) |
 | `nema-doctor` | checks components, files and the last session log |
 | `nema-reset` | backs up and restores the default settings |
@@ -111,6 +141,14 @@ buttons, menus, wallpaper, notifications, the lock screen, screenshots, the powe
 dialog, a real logout, `nema-reset`, and the settings upgrade flow. The shell
 scripts pass `shellcheck`.
 
+Nema Start was tested in the same session: opening from the Nema button and from
+the three shortcuts, search, the calculator (including Arabic digits), running
+a command, launching an app with Enter, favorites through the context menu,
+recent apps, keyboard navigation, closing with Esc and by clicking outside, the
+Arabic right-to-left layout, and recovery from a stale control socket.
+Measured on the test machine (12 installed apps): about 0.2 s to open when it is
+not in memory, under 0.1 s when it is, and about 45 MB resident.
+
 **Not yet verified, please test on a real Helwan installation:**
 
 - login through your display manager, and logout, reboot and a second login
@@ -119,6 +157,9 @@ scripts pass `shellcheck`.
 - the English/Arabic keyboard switch (`setxkbmap` could not load layouts in the test
   environment; the generated keymap request was correct)
 - volume keys on real audio hardware
+- Nema Start with a real application set (the test machine had 12 apps, a real
+  installation has hundreds), and its memory use there
+- the icons of the Helwan applications and of the power buttons in the Helwan icon theme
 - the exact names of the `hel-terminal`, `hel-compress` and `hpi` packages in
   the Helwan repositories (the PKGBUILD depends on them)
 
@@ -138,6 +179,9 @@ scripts pass `shellcheck`.
 - X11 only; there is no Wayland session.
 - Window management and the taskbar are IceWM's.
 - The power dialog is a plain `xmessage` window.
+- The Nema button is a text button of the IceWM toolbar: IceWM cannot show a wide
+  wordmark image there.
+- Nema Start cannot open on a lone tap of the Super key; use `Super+Space`.
 - The default theme is dark only.
 
 See `ROADMAP.md` for what comes next.

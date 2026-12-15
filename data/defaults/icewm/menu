@@ -1,7 +1,10 @@
 # Nema Desktop main menu (~/.config/nema/icewm/menu).
 # Entries whose program is not installed are hidden automatically.
+# This is the classic IceWM menu (Ctrl+Alt+Esc); Nema Start is the main menu.
 # IceWM adds its own "Logout..." submenu (lock, log out, restart, shut down) at the end.
 
+prog "Nema Start" nema nema-start
+separator
 prog "Terminal" utilities-terminal hel-terminal
 prog "Files" system-file-manager nemo
 separator

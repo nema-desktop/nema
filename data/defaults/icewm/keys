@@ -1,6 +1,11 @@
 # Nema Desktop keyboard shortcuts (~/.config/nema/icewm/keys).
 # Window and workspace shortcuts (Alt+Tab, Ctrl+Alt+Left/Right, ...) are built into IceWM.
 
+# Nema Start (application menu)
+key "Alt+F1"           nema-start
+key "Ctrl+Esc"         nema-start
+key "Super+space"      nema-start
+
 # Applications
 key "Ctrl+Alt+t"       hel-terminal
 key "Super+e"          nemo

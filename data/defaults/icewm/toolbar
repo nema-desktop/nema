@@ -1,4 +1,6 @@
 # Nema Desktop quick-launch toolbar (~/.config/nema/icewm/toolbar).
+# The first button is the Start button: it opens Nema Start.
+prog "  Nema  " - nema-start
 prog "Terminal" utilities-terminal hel-terminal
 prog "Files" system-file-manager nemo
 prog "Compress" package-x-generic hel-compress

@@ -20,6 +20,8 @@ NEMA_DESKTOP_ICONS=1
 NEMA_NETWORK_APPLET=1
 NEMA_VOLUME_APPLET=1
 NEMA_POLKIT=1
+NEMA_START=1
+NEMA_START_RESIDENT=1
 NEMA_COMPOSITOR=1
 # shellcheck disable=SC1091
 [ -r "$NEMA_CONF/nema.conf" ] && . "$NEMA_CONF/nema.conf"
@@ -68,7 +70,17 @@ if [ "$NEMA_COMPOSITOR" = 1 ] && have picom && ! running picom; then
     fi
 fi
 
-# 4. Desktop icons. Nemo draws the desktop background, so the Nema wallpaper is
+# 4. Nema Start, kept in memory (hidden) so that it opens instantly.
+if [ "$NEMA_START" = 1 ] && [ "$NEMA_START_RESIDENT" = 1 ]; then
+    if have nema-start; then
+        log "starting: nema-start --daemon"
+        nema-start --daemon >>"$LOG" 2>&1 &
+    else
+        log "skipped nema-start: not installed"
+    fi
+fi
+
+# 5. Desktop icons. Nemo draws the desktop background, so the Nema wallpaper is
 #    set once for it at the first login; after that it is yours to change.
 if [ "$NEMA_DESKTOP_ICONS" = 1 ]; then
     wall=/usr/share/backgrounds/nema/nema-default.png
@@ -82,14 +94,14 @@ if [ "$NEMA_DESKTOP_ICONS" = 1 ]; then
     start_once nemo-desktop nemo-desktop
 fi
 
-# 5. Tray applets, started a moment later so the taskbar tray is ready.
+# 6. Tray applets, started a moment later so the taskbar tray is ready.
 (
     sleep 1
     [ "$NEMA_NETWORK_APPLET" = 1 ] && start_once nm-applet nm-applet
     [ "$NEMA_VOLUME_APPLET" = 1 ]  && start_once volumeicon volumeicon
 ) &
 
-# 6. The user's own startup scripts.
+# 7. The user's own startup scripts.
 for script in "$NEMA_CONF"/autostart.d/*; do
     if [ -f "$script" ] && [ -x "$script" ]; then
         log "autostart: $script"
