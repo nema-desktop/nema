@@ -1,0 +1,22 @@
+# Nema Desktop keyboard shortcuts (~/.config/nema/icewm/keys).
+# Window and workspace shortcuts (Alt+Tab, Ctrl+Alt+Left/Right, ...) are built into IceWM.
+
+# Applications
+key "Ctrl+Alt+t"       hel-terminal
+key "Super+e"          nemo
+
+# Session
+key "Ctrl+Alt+l"       nema-power lock
+key "Super+l"          nema-power lock
+key "Ctrl+Alt+Delete"  nema-power menu
+key "Ctrl+Alt+r"       icewm --restart
+
+# Screenshots
+key "Print"            nema-screenshot full
+key "Shift+Print"      nema-screenshot area
+key "Alt+Print"        nema-screenshot window
+
+# Volume
+key "XF86AudioRaiseVolume" nema-volume up
+key "XF86AudioLowerVolume" nema-volume down
+key "XF86AudioMute"        nema-volume mute

@@ -1,0 +1,37 @@
+#!/bin/sh
+# nema-volume: change the volume from the keyboard and show a notification.
+# Usage: nema-volume {up|down|mute}
+
+set -u
+
+step=5
+action="${1:-}"
+case "$action" in up|down|mute) ;; *) echo "Usage: nema-volume {up|down|mute}" >&2; exit 2 ;; esac
+
+if command -v pactl >/dev/null 2>&1 && pactl info >/dev/null 2>&1; then
+    case "$action" in
+        up)   pactl set-sink-mute @DEFAULT_SINK@ 0; pactl set-sink-volume @DEFAULT_SINK@ "+${step}%" ;;
+        down) pactl set-sink-volume @DEFAULT_SINK@ "-${step}%" ;;
+        mute) pactl set-sink-mute @DEFAULT_SINK@ toggle ;;
+    esac
+    vol="$(pactl get-sink-volume @DEFAULT_SINK@ | grep -o '[0-9]*%' | head -n 1 | tr -d '%')"
+    muted="$(pactl get-sink-mute @DEFAULT_SINK@ | awk '{print $2}')"
+elif command -v amixer >/dev/null 2>&1 && amixer get Master >/dev/null 2>&1; then
+    case "$action" in
+        up)   amixer -q set Master "${step}%+" unmute ;;
+        down) amixer -q set Master "${step}%-" ;;
+        mute) amixer -q set Master toggle ;;
+    esac
+    vol="$(amixer get Master | grep -o '[0-9]*%' | head -n 1 | tr -d '%')"
+    if amixer get Master | grep -q '\[off\]'; then muted=yes; else muted=no; fi
+else
+    command -v notify-send >/dev/null 2>&1 && notify-send -a Nema -u low -t 2000 "Volume" "No audio device found"
+    exit 1
+fi
+
+command -v notify-send >/dev/null 2>&1 || exit 0
+if [ "${muted:-no}" = yes ]; then
+    notify-send -a Nema -u low -t 1200 -h string:x-dunst-stack-tag:nema-volume -h int:value:0 "Volume" "Muted"
+else
+    notify-send -a Nema -u low -t 1200 -h string:x-dunst-stack-tag:nema-volume -h int:value:"${vol:-0}" "Volume" "${vol:-0}%"
+fi

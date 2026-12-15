@@ -1,0 +1,22 @@
+# Nema Desktop main menu (~/.config/nema/icewm/menu).
+# Entries whose program is not installed are hidden automatically.
+# IceWM adds its own "Logout..." submenu (lock, log out, restart, shut down) at the end.
+
+prog "Terminal" utilities-terminal hel-terminal
+prog "Files" system-file-manager nemo
+separator
+menuprog "Applications" applications-other xdgmenumaker -i -f icewm
+separator
+menu "Helwan Tools" applications-system {
+    prog "HPI" applications-system hpi
+    prog "Helwan Compress" package-x-generic hel-compress
+}
+menu "Nema" preferences-desktop {
+    prog "Take Screenshot" camera-photo nema-screenshot full
+    prog "System Check" system-run nema-doctor --gui
+    separator
+    prog "Open Settings Folder" folder nemo ~/.config/nema
+    prog "Restart Nema Shell" view-refresh icewm --restart
+    prog "Restore Default Settings" edit-undo nema-reset --yes
+}
+separator

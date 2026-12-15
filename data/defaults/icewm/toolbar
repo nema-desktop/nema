@@ -1,0 +1,5 @@
+# Nema Desktop quick-launch toolbar (~/.config/nema/icewm/toolbar).
+prog "Terminal" utilities-terminal hel-terminal
+prog "Files" system-file-manager nemo
+prog "Compress" package-x-generic hel-compress
+prog "HPI" applications-system hpi

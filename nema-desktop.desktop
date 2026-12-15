@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Nema Desktop
+Comment=Lightweight, integrated desktop for Helwan Linux
+Exec=nema-session
+TryExec=nema-session
+Icon=nema
+Type=Application
+DesktopNames=Nema;IceWM

@@ -1,0 +1,32 @@
+# Nema Desktop: installs the files under DESTDIR/PREFIX.
+# Used by the PKGBUILD; can also be run by hand:  sudo make install
+PREFIX  ?= /usr
+DESTDIR ?=
+
+BINS     = nema-session nema-power nema-volume nema-screenshot nema-reset nema-doctor
+SHARE    = $(DESTDIR)$(PREFIX)/share
+DEFAULTS = $(SHARE)/nema-desktop/defaults
+
+install:
+	for b in $(BINS); do install -Dm755 bin/$$b $(DESTDIR)$(PREFIX)/bin/$$b; done
+	install -Dm644 nema-desktop.desktop $(SHARE)/xsessions/nema-desktop.desktop
+	# Defaults copied to ~/.config/nema at the first Nema login
+	install -d $(DEFAULTS)/icewm
+	install -m644 data/defaults/nema.conf data/defaults/dunstrc data/defaults/picom.conf $(DEFAULTS)/
+	install -m644 data/defaults/icewm/* $(DEFAULTS)/icewm/
+	chmod 755 $(DEFAULTS)/icewm/startup
+	# IceWM theme (system-wide), including the Nema Start button
+	install -Dm644 theme/Nema/default.theme $(SHARE)/icewm/themes/Nema/default.theme
+	install -Dm644 theme/Nema/taskbar/start.xpm $(SHARE)/icewm/themes/Nema/taskbar/start.xpm
+	for x in theme/Nema/*.xpm; do install -Dm644 $$x $(SHARE)/icewm/themes/Nema/$${x##*/}; done
+	# Identity: icon and wallpaper
+	install -Dm644 assets/nema.svg $(SHARE)/pixmaps/nema.svg
+	install -Dm644 assets/nema.svg $(SHARE)/icons/hicolor/scalable/apps/nema.svg
+	install -Dm644 wallpapers/nema-default.png $(SHARE)/backgrounds/nema/nema-default.png
+	install -Dm644 assets/wallpaper.svg $(SHARE)/backgrounds/nema/nema-default.svg
+	# Documentation
+	install -Dm644 README.md $(SHARE)/doc/nema-desktop/README.md
+	install -Dm644 CHANGELOG.md $(SHARE)/doc/nema-desktop/CHANGELOG.md
+	install -Dm644 ROADMAP.md $(SHARE)/doc/nema-desktop/ROADMAP.md
+
+.PHONY: install

@@ -1,0 +1,99 @@
+#!/bin/sh
+# nema-doctor: check that a Nema Desktop installation and session are healthy.
+# Usage: nema-doctor [--gui]
+#   --gui   show the report in a window (used by the Nema menu)
+# Exit status: number of missing required components.
+
+if [ "${1:-}" = "--gui" ]; then
+    out="$("$0" 2>&1)"
+    if command -v xmessage >/dev/null 2>&1; then
+        printf '%s\n' "$out" | xmessage -center -file -
+    elif command -v notify-send >/dev/null 2>&1; then
+        notify-send -a Nema "Nema system check" "$(printf '%s\n' "$out" | tail -n 3)"
+    fi
+    exit 0
+fi
+
+NEMA_CONF="${NEMA_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/nema}"
+NEMA_CACHE="${NEMA_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/nema}"
+missing=0
+warn=0
+
+check() { # check <required|optional> <command> <purpose>
+    if command -v "$2" >/dev/null 2>&1; then
+        printf '  [ok]       %-22s %s\n' "$2" "$3"
+    elif [ "$1" = required ]; then
+        printf '  [MISSING]  %-22s %s\n' "$2" "$3"; missing=$((missing + 1))
+    else
+        printf '  [missing]  %-22s %s (optional)\n' "$2" "$3"; warn=$((warn + 1))
+    fi
+}
+
+echo "Nema Desktop $(nema-session --version 2>/dev/null | sed 's/^Nema Desktop //')"
+echo
+echo "Core components"
+check required icewm-session "session and window manager"
+check required icewm         "window manager"
+check required nemo          "file manager"
+check required hel-terminal  "Helwan Terminal"
+check required hel-compress  "Helwan Compress"
+check required hpi           "HPI"
+check optional xdgmenumaker  "application menu"
+echo
+echo "Session services"
+check required dunst         "notifications"
+check required nm-applet     "network tray icon"
+check required volumeicon    "volume tray icon"
+check required nemo-desktop  "desktop icons"
+check optional picom         "compositor"
+echo
+echo "Tools"
+check required xmessage      "power dialog"
+check required notify-send   "notifications from scripts"
+check required setxkbmap     "keyboard layouts"
+check required xsetroot      "root window setup"
+check required scrot         "screenshots"
+check required i3lock        "screen lock"
+check optional pactl         "volume keys (PulseAudio/PipeWire)"
+check optional xclip         "screenshots to clipboard"
+
+echo
+echo "Polkit authentication agent"
+agent=""
+for a in /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 \
+         /usr/lib/polkit-gnome-authentication-agent-1 \
+         /usr/lib/mate-polkit/polkit-mate-authentication-agent-1 \
+         /usr/lib/xfce-polkit/xfce-polkit /usr/bin/lxpolkit /usr/bin/lxqt-policykit-agent; do
+    [ -x "$a" ] && { agent="$a"; break; }
+done
+if [ -n "$agent" ]; then echo "  [ok]       $agent"
+else echo "  [MISSING]  no polkit agent found (install polkit-gnome)"; missing=$((missing + 1)); fi
+
+echo
+echo "Files"
+for f in /usr/share/xsessions/nema-desktop.desktop \
+         /usr/share/icewm/themes/Nema/default.theme \
+         /usr/share/icewm/themes/Nema/taskbar/start.xpm \
+         /usr/share/backgrounds/nema/nema-default.png; do
+    if [ -r "$f" ]; then echo "  [ok]       $f"
+    else echo "  [MISSING]  $f"; missing=$((missing + 1)); fi
+done
+if [ -d "$NEMA_CONF" ]; then echo "  [ok]       $NEMA_CONF"
+else echo "  [info]     $NEMA_CONF will be created at the first Nema login"; fi
+for f in "$NEMA_CONF"/*.nema-new "$NEMA_CONF"/icewm/*.nema-new; do
+    [ -e "$f" ] && echo "  [info]     new default available: $f"
+done
+
+if [ -n "${NEMA_CONF:-}" ] && [ -r "$NEMA_CACHE/session.log" ]; then
+    echo
+    echo "Last lines of $NEMA_CACHE/session.log"
+    tail -n 5 "$NEMA_CACHE/session.log" | sed 's/^/  /'
+fi
+
+echo
+if [ "$missing" -eq 0 ]; then
+    echo "Result: everything required is present ($warn optional item(s) missing)."
+else
+    echo "Result: $missing required item(s) missing."
+fi
+exit "$missing"

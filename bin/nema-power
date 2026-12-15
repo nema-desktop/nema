@@ -1,0 +1,57 @@
+#!/bin/sh
+# nema-power: lock, log out, suspend, restart or shut down.
+# Usage: nema-power {lock|logout|suspend|reboot|poweroff|menu} [--yes]
+
+set -u
+
+notify() { command -v notify-send >/dev/null 2>&1 && notify-send -a "Nema" "$@"; }
+
+# confirm <question>: ask with xmessage; succeeds only on "Yes".
+confirm() {
+    [ "${NEMA_YES:-0}" = 1 ] && return 0
+    command -v xmessage >/dev/null 2>&1 || return 0
+    xmessage -center -buttons "Yes:0,Cancel:1" -default Cancel "$1"
+}
+
+do_lock() {
+    for cmd in "i3lock -c 233448" xsecurelock slock "xscreensaver-command -lock" \
+               "light-locker-command -l" "dm-tool lock" xflock4; do
+        # shellcheck disable=SC2086
+        set -- $cmd
+        if command -v "$1" >/dev/null 2>&1; then
+            exec "$@"
+        fi
+    done
+    notify "Cannot lock the screen" "No screen locker found. Install i3lock."
+    return 1
+}
+
+action="${1:-}"
+[ "${2:-}" = "--yes" ] || [ "${2:-}" = "-y" ] && NEMA_YES=1
+
+case "$action" in
+    lock)     do_lock ;;
+    logout)   confirm "Log out of Nema Desktop?" && pkill -TERM -u "$(id -u)" -x icewm-session ;;
+    suspend)  systemctl suspend ;;
+    reboot)   confirm "Restart the computer now?" && systemctl reboot ;;
+    poweroff|shutdown)
+              confirm "Shut down the computer now?" && systemctl poweroff ;;
+    menu)
+        if ! command -v xmessage >/dev/null 2>&1; then
+            echo "nema-power: xmessage is needed for the menu" >&2; exit 1
+        fi
+        xmessage -center -default Cancel \
+            -buttons "Lock:10,Log out:11,Suspend:12,Restart:13,Shut down:14,Cancel:0" \
+            "Nema Desktop: power options"
+        case $? in
+            10) exec "$0" lock ;;
+            11) exec "$0" logout --yes ;;
+            12) exec "$0" suspend ;;
+            13) exec "$0" reboot --yes ;;
+            14) exec "$0" poweroff --yes ;;
+        esac
+        ;;
+    *)
+        echo "Usage: nema-power {lock|logout|suspend|reboot|poweroff|menu} [--yes]" >&2
+        exit 2 ;;
+esac
