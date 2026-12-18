@@ -1,13 +1,6 @@
-# Helwan Linux Distro Product
-# Maintainer        : Saeed Badreldin (sma Coding Channel)
-# Project Name      : Nema Desktop
-# Project Repsitory : https://github.com/nema-desktop
-# Distro Repsitory  : https://github.com/helwan-linux
-# Website           : https://helwan-linux.github.io/helwanlinux/
-# E-mail            : helwanlinux@gmail.com
-
+# Maintainer: Helwan Linux
 pkgname=nema-desktop
-pkgver=1.1.0
+pkgver=1.3.0
 pkgrel=1
 pkgdesc="Nema Desktop: a lightweight, integrated X11 desktop for Helwan Linux"
 arch=('any')
@@ -19,8 +12,8 @@ depends=(
     # Session services
     'picom' 'dunst' 'network-manager-applet' 'volumeicon' 'xdgmenumaker'
     'polkit-gnome' 'dbus' 'glib2' 'procps-ng'
-    # Nema Start
-    'python' 'python-gobject' 'gtk3' 'librsvg'
+    # Nema components
+    'nema-start' 'python'
     # Tools used by the Nema scripts
     'libnotify' 'scrot' 'i3lock' 'libpulse'
     'xorg-setxkbmap' 'xorg-xsetroot' 'xorg-xmessage'
@@ -29,6 +22,10 @@ depends=(
 )
 makedepends=('make')
 optdepends=(
+    'nema-panel: the Nema taskbar, started automatically and replacing the IceWM taskbar'
+    'nema-wallpaper: wallpaper manager, with "Change Wallpaper" in the desktop right-click menu'
+    'nema-files: Nema file manager (used by the Files button when installed)'
+    'xorg-xkbcomp: layout names for nema-kbd'
     'alsa-utils: volume keys on systems without PulseAudio or PipeWire'
     'xclip: copy screenshots to the clipboard'
     'blueman: Bluetooth tray icon'

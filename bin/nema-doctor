@@ -34,19 +34,25 @@ echo
 echo "Core components"
 check required icewm-session "session and window manager"
 check required icewm         "window manager"
-check required nemo          "file manager"
+check required nemo          "desktop icons (nemo-desktop)"
 check required hel-terminal  "Helwan Terminal"
 check required hel-compress  "Helwan Compress"
 check required hpi           "HPI"
 check required xdgmenumaker  "classic IceWM application menu"
 check required nema-start    "Nema Start (application menu)"
+check required nema-kbd      "keyboard layout switching (Super+Space)"
+check required nema-open     "opens the preferred terminal and file manager"
+check optional nema-panel    "Nema panel (taskbar, tray, volume, layout)"
+check optional nema-wallpaper "wallpaper manager"
+check optional nema-files    "Nema file manager"
 echo
-echo "Session services"
-check required dunst         "notifications"
-check required nm-applet     "network tray icon"
-check required volumeicon    "volume tray icon"
-check required nemo-desktop  "desktop icons"
-check optional picom         "compositor"
+echo "Components (what the session started)"
+if command -v nema-autostart >/dev/null 2>&1; then
+    nema-autostart --status 2>&1 | sed 's/^/  /'
+    echo "  --- what would start / why not:  nema-autostart --list"
+else
+    echo "  [MISSING]  nema-autostart"; missing=$((missing + 1))
+fi
 echo
 echo "Tools"
 check required xmessage      "power dialog"

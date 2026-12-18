@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.3.0
+
+- **Component model.** The session no longer names any part of the desktop. Parts are
+  standard XDG autostart files (with optional `X-Nema-Provides`, `-Priority`, `-Phase` and
+  `-Restart` keys); installing a package that ships one is enough for it to start at the next
+  login, and nothing in this package has to change. See `docs/COMPONENTS.md`.
+- `nema-autostart` is now the component manager: capabilities (one provider each, highest
+  priority), phases, a supervisor that restarts components that ask for it (with a back-off),
+  `--list`, `--status`, and a status file shown by `nema-doctor`.
+- The startup script is a few lines. The built-in parts (authentication agent, notifications,
+  compositor, desktop icons, network applet, volume icon, default wallpaper) are components too.
+- IceWM's taskbar is switched off when a component provides the taskbar (not by name).
+- `NEMA_DISABLE` replaces the individual `NEMA_*` switches (the old ones still work).
+- 17 unit tests for the component manager (`make test`).
+
+## 1.2.0
+
+- **Works with the other Nema projects automatically.** nema-panel is started as soon as it
+  is installed (IceWM's taskbar is switched off through `prefoverride`; dunst and volumeicon
+  are skipped because the panel replaces them). nema-wallpaper restores the wallpaper at
+  login. Nema Start is now its own package (`nema-start`), no longer bundled here.
+- New **`nema-autostart`**: XDG autostart support for the session, with Nema's own
+  components excluded to avoid starting them twice.
+- New **`nema-kbd`** and `Super+Space` / `Super+Shift+Space` to switch the keyboard layout.
+  `Super+Space` no longer opens Nema Start (use `Alt+F1` or `Ctrl+Esc`).
+- **Fixed the default keyboard layouts**: `us,ara`. The old `us,ar` made `setxkbmap` fail,
+  so the Arabic layout was never enabled.
+- New **`nema-open`**: Files and Terminal buttons prefer nema-files, then Nemo; the desktop
+  menu got **Change Wallpaper...**.
+- `nema-session --logout` (the panel's session button calls it).
+- `nema-doctor` knows the new components; removed the stray screenshot files from the repository.
+
 ## 1.1.0
 
 - **Nema Start**: Nema's own application menu (`nema-start`, Python + GTK 3).

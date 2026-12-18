@@ -1,110 +1,42 @@
 #!/bin/sh
 # Nema Desktop: per-user startup script, run by icewm-session.
 #
-# It starts the session components that are installed and not already running,
-# and writes what it did to ~/.cache/nema/apps.log. To change what starts, edit
-# ~/.config/nema/nema.conf, or drop your own executable scripts into
-# ~/.config/nema/autostart.d/ (they run at every login).
-# No system-wide service is enabled by Nema Desktop.
+# It starts nothing by name. Every part of the desktop is a component, a standard XDG
+# autostart file, and nema-autostart starts the installed ones and keeps them running:
+# install a package that ships a component and it starts with the next login.
+#   nema-autostart --list      what starts, and why something does not
+#   nema-autostart --status    what is running
+# To switch parts off, set NEMA_DISABLE in ~/.config/nema/nema.conf.
+# Your own scripts can go into ~/.config/nema/autostart.d/.
 
 set -u
 
 NEMA_CONF="${NEMA_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/nema}"
 NEMA_CACHE="${NEMA_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/nema}"
+NEMA_SHARE="${NEMA_SHARE:-/usr/share/nema-desktop}"
 mkdir -p "$NEMA_CACHE" 2>/dev/null
 LOG="$NEMA_CACHE/apps.log"
+log() { printf '%s startup: %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
 
-# Defaults, then the user's nema.conf.
-NEMA_NOTIFICATIONS=1
-NEMA_DESKTOP_ICONS=1
-NEMA_NETWORK_APPLET=1
-NEMA_VOLUME_APPLET=1
-NEMA_POLKIT=1
-NEMA_START=1
-NEMA_START_RESIDENT=1
-NEMA_COMPOSITOR=1
+NEMA_AUTOSTART=1
 # shellcheck disable=SC1091
-[ -r "$NEMA_CONF/nema.conf" ] && . "$NEMA_CONF/nema.conf"
-
-uid="$(id -u)"
-have()    { command -v "$1" >/dev/null 2>&1; }
-running() { pgrep -u "$uid" -x "$1" >/dev/null 2>&1; }
-log()     { printf '%s %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
-
-# start_once <process-name> <command> [args...]
-start_once() {
-    proc="$1"; shift
-    if ! have "$1"; then log "skipped $proc: $1 is not installed"; return 0; fi
-    running "$proc" && return 0
-    log "starting: $*"
-    "$@" >>"$LOG" 2>&1 &
-}
+if [ -r "$NEMA_SHARE/nema-env.sh" ]; then
+    . "$NEMA_SHARE/nema-env.sh"
+    nema_load_config "$NEMA_CONF"
+fi
 
 log "--- Nema startup ---"
-
-# 1. Authentication agent, so that admin password prompts work.
-if [ "$NEMA_POLKIT" = 1 ] && ! pgrep -u "$uid" -f 'authentication-agent|xfce-polkit|lxpolkit|policykit-agent' >/dev/null 2>&1; then
-    for agent in /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 \
-                 /usr/lib/polkit-gnome-authentication-agent-1 \
-                 /usr/lib/mate-polkit/polkit-mate-authentication-agent-1 \
-                 /usr/lib/xfce-polkit/xfce-polkit \
-                 /usr/bin/lxpolkit \
-                 /usr/bin/lxqt-policykit-agent; do
-        if [ -x "$agent" ]; then log "starting: $agent"; "$agent" >>"$LOG" 2>&1 & break; fi
-    done
+if [ "$NEMA_AUTOSTART" = 0 ]; then
+    log "components are switched off (NEMA_AUTOSTART=0)"
+elif command -v nema-autostart >/dev/null 2>&1; then
+    nema-autostart --supervise >>"$LOG" 2>&1 &
+else
+    log "nema-autostart is not installed: no component was started"
 fi
 
-# 2. Notifications, with the Nema style.
-if [ "$NEMA_NOTIFICATIONS" = 1 ]; then
-    if [ -r "$NEMA_CONF/dunstrc" ]; then start_once dunst dunst -conf "$NEMA_CONF/dunstrc"
-    else start_once dunst dunst; fi
-fi
-
-# 3. Compositor (only if the user has not started one already).
-if [ "$NEMA_COMPOSITOR" = 1 ] && have picom && ! running picom; then
-    log "starting: picom"
-    if [ -r "$NEMA_CONF/picom.conf" ]; then
-        picom --daemon --config "$NEMA_CONF/picom.conf" >>"$LOG" 2>&1 || log "picom failed to start"
-    else
-        picom --daemon >>"$LOG" 2>&1 || log "picom failed to start"
-    fi
-fi
-
-# 4. Nema Start, kept in memory (hidden) so that it opens instantly.
-if [ "$NEMA_START" = 1 ] && [ "$NEMA_START_RESIDENT" = 1 ]; then
-    if have nema-start; then
-        log "starting: nema-start --daemon"
-        nema-start --daemon >>"$LOG" 2>&1 &
-    else
-        log "skipped nema-start: not installed"
-    fi
-fi
-
-# 5. Desktop icons. Nemo draws the desktop background, so the Nema wallpaper is
-#    set once for it at the first login; after that it is yours to change.
-if [ "$NEMA_DESKTOP_ICONS" = 1 ]; then
-    wall=/usr/share/backgrounds/nema/nema-default.png
-    flag="$NEMA_CONF/.wallpaper-initialized"
-    if [ ! -e "$flag" ] && [ -r "$wall" ] && have gsettings \
-       && gsettings list-schemas 2>/dev/null | grep -qx org.cinnamon.desktop.background; then
-        gsettings set org.cinnamon.desktop.background picture-uri "file://$wall" \
-            && gsettings set org.cinnamon.desktop.background picture-options zoom \
-            && touch "$flag"
-    fi
-    start_once nemo-desktop nemo-desktop
-fi
-
-# 6. Tray applets, started a moment later so the taskbar tray is ready.
-(
-    sleep 1
-    [ "$NEMA_NETWORK_APPLET" = 1 ] && start_once nm-applet nm-applet
-    [ "$NEMA_VOLUME_APPLET" = 1 ]  && start_once volumeicon volumeicon
-) &
-
-# 7. The user's own startup scripts.
 for script in "$NEMA_CONF"/autostart.d/*; do
     if [ -f "$script" ] && [ -x "$script" ]; then
-        log "autostart: $script"
+        log "autostart.d: $script"
         "$script" >>"$LOG" 2>&1 &
     fi
 done

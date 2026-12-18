@@ -2,15 +2,13 @@
 
 Plans, not promises. The order may change as Nema is tested on real Helwan systems.
 
-## Next (1.2)
+## Next (1.3)
 
 - Fix whatever the first real-hardware and display-manager tests find.
-- Keyboard layout indicator in the tray.
 - Brightness keys and a battery notification.
 - Nema Start: open on a lone tap of the Super key, reorder favorites, show running
   windows, file search, and a settings page.
 - A wide Nema button with the wordmark (needs Nema's own panel, see below).
-- Start XDG autostart entries (`/etc/xdg/autostart`) so installed apps can join the session.
 - Idle screen lock and screen blanking.
 - A proper power dialog instead of `xmessage`.
 

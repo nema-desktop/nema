@@ -5,8 +5,9 @@
 
 prog "Nema Start" nema nema-start
 separator
-prog "Terminal" utilities-terminal hel-terminal
-prog "Files" system-file-manager nemo
+prog "Terminal" utilities-terminal nema-open terminal
+prog "Files" system-file-manager nema-open files
+prog "Change Wallpaper..." preferences-desktop-wallpaper nema-open wallpaper
 separator
 menuprog "Applications" applications-other xdgmenumaker -i -f icewm
 separator
@@ -18,7 +19,7 @@ menu "Nema" preferences-desktop {
     prog "Take Screenshot" camera-photo nema-screenshot full
     prog "System Check" system-run nema-doctor --gui
     separator
-    prog "Open Settings Folder" folder nemo ~/.config/nema
+    prog "Open Settings Folder" folder nema-open files ~/.config/nema
     prog "Restart Nema Shell" view-refresh icewm --restart
     prog "Restore Default Settings" edit-undo nema-reset --yes
 }

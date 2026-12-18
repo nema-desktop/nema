@@ -3,7 +3,8 @@
 PREFIX  ?= /usr
 DESTDIR ?=
 
-BINS     = nema-start nema-session nema-power nema-volume nema-screenshot nema-reset nema-doctor
+BINS     = nema-session nema-power nema-volume nema-screenshot nema-reset nema-doctor nema-kbd nema-open nema-autostart \
+           nema-polkit-agent nema-notifyd nema-picom nema-wallpaper-default
 SHARE    = $(DESTDIR)$(PREFIX)/share
 DEFAULTS = $(SHARE)/nema-desktop/defaults
 
@@ -15,6 +16,10 @@ install:
 	install -m644 data/defaults/nema.conf data/defaults/dunstrc data/defaults/picom.conf $(DEFAULTS)/
 	install -m644 data/defaults/icewm/* $(DEFAULTS)/icewm/
 	chmod 755 $(DEFAULTS)/icewm/startup
+	# Components that Nema ships (fallbacks; other packages ship their own in /etc/xdg/autostart)
+	install -d $(SHARE)/nema/autostart
+	install -m644 data/autostart/*.desktop $(SHARE)/nema/autostart/
+	install -Dm644 data/nema-env.sh $(SHARE)/nema-desktop/nema-env.sh
 	# IceWM theme (system-wide), including the Nema Start button
 	install -Dm644 theme/Nema/default.theme $(SHARE)/icewm/themes/Nema/default.theme
 	install -Dm644 theme/Nema/taskbar/start.xpm $(SHARE)/icewm/themes/Nema/taskbar/start.xpm
@@ -28,5 +33,9 @@ install:
 	install -Dm644 README.md $(SHARE)/doc/nema-desktop/README.md
 	install -Dm644 CHANGELOG.md $(SHARE)/doc/nema-desktop/CHANGELOG.md
 	install -Dm644 ROADMAP.md $(SHARE)/doc/nema-desktop/ROADMAP.md
+	install -Dm644 docs/COMPONENTS.md $(SHARE)/doc/nema-desktop/COMPONENTS.md
 
-.PHONY: install
+test:
+	python3 -m unittest discover -s tests -v
+
+.PHONY: install test
