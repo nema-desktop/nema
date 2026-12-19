@@ -26,7 +26,7 @@ Install the package: the next login starts it. Remove it: it is gone. Nothing el
 | --- | --- |
 | `Exec`, `TryExec` | what to run, and what must be installed (a missing program is skipped, not an error) |
 | `OnlyShowIn=Nema;` | only in the Nema session (recommended) |
-| `Hidden=true`, `X-GNOME-Autostart-enabled=false` | switched off |
+| `Hidden=true`, `X-GNOME-Autostart-enabled=false` | switched off (standard autostart keys; no other desktop is needed) |
 | `X-GNOME-Autostart-Delay=N` | wait N seconds first |
 | `X-Nema-Provides=a;b` | what it does. **Only one component per capability runs**: the one with the highest priority. This is how the Nema panel replaces the fallback notification daemon and volume icon without any switch. Optional. |
 | `X-Nema-Priority=50` | higher wins when two provide the same thing (default 50) |
@@ -43,7 +43,7 @@ Where components come from (a later file with the same name wins):
 
 ## Special case: the taskbar
 
-If a component provides `taskbar`, the session switches IceWM's taskbar off by itself.
+If a component provides `taskbar`, the session switches the built-in taskbar off by itself.
 
 ## For the user
 

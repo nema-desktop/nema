@@ -189,7 +189,7 @@ CATEGORIES = [  # first match wins, so "Settings" comes before "System"
     ("System", {"System", "Monitor", "PackageManager"}),
     ("Utilities", {"Utility", "Accessories"}),
 ]
-DEFAULT_FAVORITES = ["hel-terminal", "nemo", "hel-compress", "hpi", "firefox",
+DEFAULT_FAVORITES = ["hel-terminal", "nema-files", "nema-settings", "hel-compress", "hpi", "firefox",
                      "chromium", "org.mozilla.firefox", "code"]
 
 
@@ -712,7 +712,7 @@ class StartWindow(Gtk.ApplicationWindow):
         return False
 
     def _grab_pointer(self):
-        """Catch clicks outside the window (IceWM does not move focus on a desktop click)."""
+        """Catch clicks outside the window (the window manager does not move focus on a desktop click)."""
         gdk_window = self.get_window()
         if gdk_window is None or not self.get_visible():
             return False

@@ -14,16 +14,18 @@ Plans, not promises. The order may change as Nema is tested on real Helwan syste
 
 ## Later
 
-- `nema-settings`: a small graphical settings tool (wallpaper, theme, keyboard, startup).
+- `nema-settings`: first version done (windows, taskbar, wallpaper, keyboard, display, sound, network,
+  startup, shortcuts). To do: themes and accent colours, power and screen lock settings, default
+  applications, a live preview while dragging a window to an edge, and Bluetooth.
 - A light theme and an accent colour choice.
 - First-login welcome screen.
 - Multi-monitor helper.
 - Translations (Arabic first) for Nema's own menus and messages.
-- Own taskbar/panel components. IceWM's toolbar cannot show a wide image button, so a
+- Own taskbar/panel components. The built-in toolbar cannot show a wide image button, so a
   Nema panel would give the wordmark Start button, a layout indicator and a tray in one.
 
 ## Maintenance
 
 - Regenerate assets with `tools/gen-assets.sh` and `tools/gen-titlebar-glyphs.py`
   when the SVG sources or the title bar height change.
-- Re-check theme and preference keys against each new IceWM release.
+- Re-check theme and preference keys against each new window manager release.

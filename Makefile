@@ -4,26 +4,24 @@ PREFIX  ?= /usr
 DESTDIR ?=
 
 BINS     = nema-session nema-power nema-volume nema-screenshot nema-reset nema-doctor nema-kbd nema-open nema-autostart \
-           nema-polkit-agent nema-notifyd nema-picom nema-wallpaper-default nema-hide-wm-sessions
+           nema-polkit-agent nema-desktop-icons nema-settings nema-snap nema-notifyd nema-picom nema-wallpaper-default
 SHARE    = $(DESTDIR)$(PREFIX)/share
 DEFAULTS = $(SHARE)/nema-desktop/defaults
 
 install:
 	for b in $(BINS); do install -Dm755 bin/$$b $(DESTDIR)$(PREFIX)/bin/$$b; done
 	install -Dm644 nema-desktop.desktop $(SHARE)/xsessions/nema-desktop.desktop
-	# pacman hooks: keep the plain IceWM session off the login screen, also after icewm upgrades
-	install -Dm644 data/hooks/nema-hide-icewm-session.hook $(SHARE)/libalpm/hooks/nema-hide-icewm-session.hook
-	install -Dm644 data/hooks/nema-restore-wm-sessions.hook $(SHARE)/libalpm/hooks/nema-restore-wm-sessions.hook
+	install -Dm644 data/applications/nema-settings.desktop $(SHARE)/applications/nema-settings.desktop
 	# Defaults copied to ~/.config/nema at the first Nema login
-	install -d $(DEFAULTS)/icewm
+	install -d $(DEFAULTS)/wm
 	install -m644 data/defaults/nema.conf data/defaults/dunstrc data/defaults/picom.conf $(DEFAULTS)/
-	install -m644 data/defaults/icewm/* $(DEFAULTS)/icewm/
-	chmod 755 $(DEFAULTS)/icewm/startup
+	install -m644 data/defaults/wm/* $(DEFAULTS)/wm/
+	chmod 755 $(DEFAULTS)/wm/startup
 	# Components that Nema ships (fallbacks; other packages ship their own in /etc/xdg/autostart)
 	install -d $(SHARE)/nema/autostart
 	install -m644 data/autostart/*.desktop $(SHARE)/nema/autostart/
 	install -Dm644 data/nema-env.sh $(SHARE)/nema-desktop/nema-env.sh
-	# IceWM theme (system-wide), including the Nema Start button
+	# Nema theme (system-wide), including the Nema Start button
 	install -Dm644 theme/Nema/default.theme $(SHARE)/icewm/themes/Nema/default.theme
 	install -Dm644 theme/Nema/taskbar/start.xpm $(SHARE)/icewm/themes/Nema/taskbar/start.xpm
 	for x in theme/Nema/*.xpm; do install -Dm644 $$x $(SHARE)/icewm/themes/Nema/$${x##*/}; done

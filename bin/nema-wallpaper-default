@@ -9,10 +9,9 @@ wall=/usr/share/backgrounds/nema/nema-default.png
 mkdir -p "$conf"
 if command -v nema-wallpaper >/dev/null 2>&1; then
     nema-wallpaper --apply "$wall" && touch "$flag"
-elif command -v gsettings >/dev/null 2>&1 \
-     && gsettings list-schemas 2>/dev/null | grep -qx org.cinnamon.desktop.background; then
-    gsettings set org.cinnamon.desktop.background picture-uri "file://$wall" \
-        && gsettings set org.cinnamon.desktop.background picture-options zoom \
+elif [ -w "$conf/wm/preferences" ] && ! grep -q '^DesktopBackgroundImage=' "$conf/wm/preferences"; then
+    # no wallpaper manager installed: the window manager draws the default wallpaper itself
+    printf 'DesktopBackgroundImage="%s"\nDesktopBackgroundScaled=1\n' "$wall" >> "$conf/wm/preferences" \
         && touch "$flag"
 fi
 exit 0

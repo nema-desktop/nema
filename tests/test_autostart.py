@@ -23,7 +23,7 @@ class Sandbox(unittest.TestCase):
         self.nema, self.etc, self.home, self.bin = (os.path.join(t, d) for d in ("nema", "etc", "home", "bin"))
         for d in (self.nema, self.etc, os.path.join(self.home, "autostart"), self.bin):
             os.makedirs(d)
-        self.env = {"PATH": self.bin, "XDG_CURRENT_DESKTOP": "Nema:IceWM", "XDG_CONFIG_DIRS": self.etc,
+        self.env = {"PATH": self.bin, "XDG_CURRENT_DESKTOP": "Nema", "XDG_CONFIG_DIRS": self.etc,
                     "XDG_CONFIG_HOME": self.home, "NEMA_COMPONENTS_DIR": self.nema,
                     "XDG_CACHE_HOME": os.path.join(t, "cache")}
         os.makedirs(self.etc + "/autostart")
@@ -96,7 +96,7 @@ class Plan(Sandbox):
         for p in ("a", "b", "c", "d", "e"):
             self.program(p)
         self.component("etc", "only-gnome", "a", OnlyShowIn="GNOME;")
-        self.component("etc", "not-icewm", "b", NotShowIn="IceWM;")
+        self.component("etc", "not-nema", "b", NotShowIn="Nema;")
         self.component("etc", "hidden", "c", Hidden="true")
         self.component("etc", "disabled", "d", X_GNOME_Autostart_enabled="false")
         self.component("etc", "needs-missing", "e", TryExec="nothing-here")

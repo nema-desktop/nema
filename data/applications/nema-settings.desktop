@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Name[ar]=الإعدادات
+Comment=Windows, taskbar, wallpaper, keyboard, display, sound, network and startup
+Exec=nema-settings
+Icon=preferences-system
+Terminal=false
+Categories=Settings;DesktopSettings;GTK;
+Keywords=settings;preferences;wallpaper;display;sound;network;keyboard;

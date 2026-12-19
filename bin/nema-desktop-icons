@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""nema-desktop-icons: the icons on the Nema desktop and its right-click menu.
+
+Shows the contents of the Desktop folder (plus Home and Trash) in a grid on a desktop-type
+window that sits below every other window. Double-click opens, right-click gives the menu.
+Settings (~/.config/nema/nema.conf):  NEMA_DESKTOP_SHOW="home trash"   (empty = only the folder)
+"""
+import fcntl
+import os
+import re
+import shutil
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("Pango", "1.0")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, Gio, GLib, GdkPixbuf, Gtk, Pango, PangoCairo  # noqa: E402
+
+CELL_W, CELL_H, ICON, MARGIN, BOTTOM_RESERVE = 100, 108, 48, 14, 52
+HOME = os.path.expanduser("~")
+
+
+def conf_value(name, default):
+    path = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nema", "nema.conf")
+    try:
+        for line in open(path, encoding="utf-8"):
+            m = re.match(r'\s*%s=("([^"]*)"|\'([^\']*)\'|(\S*))' % re.escape(name), line)
+            if m:
+                return next(g for g in m.groups()[1:] if g is not None)
+    except OSError:
+        pass
+    return default
+
+
+def desktop_dir():
+    d = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP)
+    if not d or os.path.realpath(d) == os.path.realpath(HOME):
+        d = os.path.join(HOME, "Desktop")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+class Item:
+    def __init__(self, label, path, icon, kind="file", app=None, uri=None):
+        self.label, self.path, self.icon, self.kind, self.app = label, path, icon, kind, app
+        self.uri = uri or (Gio.File.new_for_path(path).get_uri() if path else None)
+
+
+class Desktop(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Nema Desktop")
+        self.dir = desktop_dir()
+        self.items, self.selected, self.bg, self.pix_cache = [], set(), None, {}
+        self.theme = Gtk.IconTheme.get_default()
+        display = Gdk.Display.get_default()
+        geoms = [display.get_monitor(i).get_geometry() for i in range(display.get_n_monitors())]
+        self.sw = max(g.x + g.width for g in geoms)             # the window covers every monitor
+        self.sh = max(g.y + g.height for g in geoms)
+        mon = display.get_primary_monitor() or display.get_monitor(0)
+        g = mon.get_geometry()                                    # icons live on the primary one
+        self.area = (g.x, g.y, g.width, g.height)
+        self.set_type_hint(Gdk.WindowTypeHint.DESKTOP)
+        self.set_decorated(False)
+        self.set_skip_taskbar_hint(True)
+        self.set_skip_pager_hint(True)
+        self.set_keep_below(True)
+        self.set_default_size(self.sw, self.sh)
+        self.move(0, 0)
+        self.area_w = Gtk.DrawingArea()
+        self.area_w.set_can_focus(True)
+        self.area_w.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.KEY_PRESS_MASK)
+        self.area_w.connect("draw", self.on_draw)
+        self.area_w.connect("button-press-event", self.on_button)
+        self.area_w.connect("key-press-event", self.on_key)
+        self.add(self.area_w)
+        self.grab_background()
+        self.reload()
+        self.monitor = Gio.File.new_for_path(self.dir).monitor_directory(Gio.FileMonitorFlags.NONE, None)
+        self.monitor.connect("changed", lambda *a: GLib.idle_add(self.reload))
+        self.root_id = self.root_pixmap_id()
+        GLib.timeout_add_seconds(2, self.watch_wallpaper)
+        self.show_all()
+
+    # ---- background: the wallpaper that is on the root window when we start ----
+    def root_pixmap_id(self):
+        try:
+            root = Gdk.get_default_root_window()
+            got = Gdk.property_get(root, Gdk.Atom.intern("_XROOTPMAP_ID", False), Gdk.Atom.intern("PIXMAP", False), 0, 8, False)
+            return bytes(got[2]) if got and got[0] else None
+        except Exception:
+            return None
+
+    def grab_background(self):
+        try:
+            root = Gdk.get_default_root_window()
+            self.bg = Gdk.pixbuf_get_from_window(root, 0, 0, self.sw, self.sh)
+        except Exception:
+            self.bg = None
+
+    def watch_wallpaper(self):
+        now = self.root_pixmap_id()
+        if now != self.root_id:
+            self.root_id = now
+            self.hide()
+            GLib.timeout_add(250, self.regrab)
+        return True
+
+    def regrab(self):
+        self.grab_background()
+        self.show_all()
+        self.area_w.queue_draw()
+        return False
+
+    # ---- items ----
+    def reload(self):
+        items, show = [], conf_value("NEMA_DESKTOP_SHOW", "home trash").split()
+        if "home" in show:
+            items.append(Item("Home", HOME, "user-home", "special"))
+        if "trash" in show:
+            items.append(Item("Trash", None, "user-trash", "special", uri="trash:///"))
+        entries = []
+        try:
+            en = Gio.File.new_for_path(self.dir).enumerate_children(
+                "standard::name,standard::display-name,standard::icon,standard::is-hidden,standard::type",
+                Gio.FileQueryInfoFlags.NONE, None)
+            for info in en:
+                if info.get_is_hidden() or info.get_name().endswith("~"):
+                    continue
+                path = os.path.join(self.dir, info.get_name())
+                app = None
+                if path.endswith(".desktop"):
+                    app = Gio.DesktopAppInfo.new_from_filename(path)
+                label = app.get_display_name() if app else info.get_display_name()
+                icon = app.get_icon() if app and app.get_icon() else info.get_icon()
+                is_dir = info.get_file_type() == Gio.FileType.DIRECTORY
+                entries.append((not is_dir, label.casefold(), Item(label, path, icon, "file", app)))
+        except GLib.Error:
+            pass
+        items += [e[2] for e in sorted(entries, key=lambda e: e[:2])]
+        self.items = items
+        self.selected = {i for i in self.selected if i < len(items)}
+        self.area_w.queue_draw()
+
+    def icon_pixbuf(self, icon):
+        key = icon if isinstance(icon, str) else icon.to_string()
+        if key not in self.pix_cache:
+            pb = None
+            try:
+                info = (self.theme.lookup_icon(icon, ICON, 0) if isinstance(icon, str)
+                        else self.theme.lookup_by_gicon(icon, ICON, 0))
+                pb = info.load_icon() if info else None
+            except GLib.Error:
+                pb = None
+            if pb is None:
+                pb = self.theme.load_icon("text-x-generic", ICON, 0)
+            self.pix_cache[key] = pb
+        return self.pix_cache[key]
+
+    # ---- layout and drawing ----
+    def rows(self):
+        return max(1, (self.area[3] - MARGIN - BOTTOM_RESERVE) // CELL_H)
+
+    def cell_origin(self, i):
+        r = self.rows()
+        return self.area[0] + MARGIN + (i // r) * CELL_W, self.area[1] + MARGIN + (i % r) * CELL_H
+
+    def item_at(self, x, y):
+        for i in range(len(self.items)):
+            cx, cy = self.cell_origin(i)
+            if cx <= x < cx + CELL_W - 6 and cy <= y < cy + CELL_H - 6:
+                return i
+        return None
+
+    def on_draw(self, widget, cr):
+        if self.bg is not None:
+            Gdk.cairo_set_source_pixbuf(cr, self.bg, 0, 0)
+            cr.paint()
+        else:
+            cr.set_source_rgb(0x23 / 255, 0x34 / 255, 0x48 / 255)
+            cr.paint()
+        for i, item in enumerate(self.items):
+            x, y = self.cell_origin(i)
+            if i in self.selected:
+                cr.set_source_rgba(0x58 / 255, 0xC2 / 255, 0xB2 / 255, 0.35)
+                cr.rectangle(x + 2, y + 2, CELL_W - 10, CELL_H - 10)
+                cr.fill()
+            Gdk.cairo_set_source_pixbuf(cr, self.icon_pixbuf(item.icon), x + (CELL_W - 6 - ICON) / 2, y + 8)
+            cr.paint()
+            layout = widget.create_pango_layout(item.label)
+            layout.set_width((CELL_W - 14) * Pango.SCALE)
+            layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+            layout.set_ellipsize(Pango.EllipsizeMode.END)
+            layout.set_height(-2)
+            layout.set_alignment(Pango.Alignment.CENTER)
+            for dx, dy, col in ((1, 1, (0, 0, 0, 0.75)), (0, 0, (1, 1, 1, 1))):
+                cr.set_source_rgba(*col)
+                cr.move_to(x + 4 + dx, y + 8 + ICON + 6 + dy)
+                PangoCairo.show_layout(cr, layout)
+        return False
+
+    # ---- actions ----
+    def run(self, argv, **kw):
+        try:
+            subprocess.Popen(argv, start_new_session=True, **kw)
+        except OSError:
+            pass
+
+    def open_item(self, item):
+        if item.app:
+            item.app.launch([], None)
+        elif item.kind == "special" and item.path:
+            self.open_folder(item.path)
+        elif item.uri and item.uri.startswith("trash:"):
+            self.run(["xdg-open", "trash:///"])
+        elif item.path and os.path.isdir(item.path):
+            self.open_folder(item.path)
+        elif item.uri:
+            try:
+                Gio.AppInfo.launch_default_for_uri(item.uri, None)
+            except GLib.Error:
+                self.run(["xdg-open", item.path or item.uri])
+
+    def open_folder(self, path):
+        self.run(["nema-open", "files", path] if shutil.which("nema-open") else ["xdg-open", path])
+
+    def unique(self, base, ext=""):
+        n, name = 1, base + ext
+        while os.path.exists(os.path.join(self.dir, name)):
+            n += 1
+            name = f"{base} {n}{ext}"
+        return os.path.join(self.dir, name)
+
+    def ask_name(self, title, current):
+        d = Gtk.Dialog(title=title, transient_for=None, modal=True)
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "OK", Gtk.ResponseType.OK)
+        d.set_default_response(Gtk.ResponseType.OK)
+        e = Gtk.Entry(text=current, activates_default=True)
+        e.set_width_chars(34)
+        d.get_content_area().pack_start(e, True, True, 12)
+        d.show_all()
+        ok = d.run() == Gtk.ResponseType.OK
+        text = e.get_text().strip()
+        d.destroy()
+        return text if ok and text else None
+
+    def rename(self, item):
+        new = self.ask_name("Rename", os.path.basename(item.path))
+        if new and "/" not in new:
+            try:
+                os.rename(item.path, os.path.join(self.dir, new))
+            except OSError:
+                pass
+
+    def trash(self, items):
+        for it in items:
+            if it.kind == "file":
+                try:
+                    Gio.File.new_for_path(it.path).trash(None)
+                except GLib.Error:
+                    pass
+
+    def new_folder(self):
+        name = self.ask_name("New folder", "New folder")
+        if name and "/" not in name:
+            try:
+                os.mkdir(self.unique(name))
+            except OSError:
+                pass
+
+    def new_file(self):
+        name = self.ask_name("New text file", "New file.txt")
+        if name and "/" not in name:
+            base, ext = os.path.splitext(name)
+            try:
+                open(self.unique(base, ext), "a").close()
+            except OSError:
+                pass
+
+    # ---- input ----
+    def on_button(self, widget, ev):
+        widget.grab_focus()
+        i = self.item_at(ev.x, ev.y)
+        if ev.button == 1:
+            if ev.type == Gdk.EventType.DOUBLE_BUTTON_PRESS and i is not None:
+                self.open_item(self.items[i])
+            elif ev.type == Gdk.EventType.BUTTON_PRESS:
+                ctrl = ev.state & Gdk.ModifierType.CONTROL_MASK
+                if i is None:
+                    self.selected = set()
+                elif ctrl:
+                    self.selected ^= {i}
+                else:
+                    self.selected = {i}
+                widget.queue_draw()
+        elif ev.button == 3 and ev.type == Gdk.EventType.BUTTON_PRESS:
+            if i is not None and i not in self.selected:
+                self.selected = {i}
+                widget.queue_draw()
+            self.show_menu(ev, i)
+        return True
+
+    def on_key(self, widget, ev):
+        sel = [self.items[i] for i in sorted(self.selected)]
+        if ev.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter):
+            for it in sel:
+                self.open_item(it)
+        elif ev.keyval == Gdk.KEY_Delete:
+            self.trash(sel)
+        elif ev.keyval == Gdk.KEY_F2 and len(sel) == 1 and sel[0].kind == "file":
+            self.rename(sel[0])
+        elif ev.keyval == Gdk.KEY_F5:
+            self.reload()
+        return True
+
+    def show_menu(self, ev, i):
+        menu = Gtk.Menu()
+
+        def add(label, fn):
+            mi = Gtk.MenuItem(label=label)
+            mi.connect("activate", lambda *_: fn())
+            menu.append(mi)
+
+        if i is not None:
+            item = self.items[i]
+            add("Open", lambda: self.open_item(item))
+            if item.kind == "file":
+                add("Rename", lambda: self.rename(item))
+                add("Move to Trash", lambda: self.trash([self.items[j] for j in sorted(self.selected)]))
+        else:
+            add("New Folder", self.new_folder)
+            add("New Text File", self.new_file)
+            menu.append(Gtk.SeparatorMenuItem())
+            add("Open Terminal Here", lambda: self.run(["nema-open", "terminal"], cwd=self.dir))
+            add("Change Wallpaper...", lambda: self.run(["nema-open", "wallpaper"] if shutil.which("nema-wallpaper")
+                                                      else ["nema-settings", "--page", "appearance"]))
+            add("Nema Settings", lambda: self.run(["nema-settings"]))
+            menu.append(Gtk.SeparatorMenuItem())
+            add("Refresh", lambda: (self.grab_background(), self.reload()))
+        menu.show_all()
+        menu.popup_at_pointer(ev)
+
+
+def main():
+    lock = open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "nema-desktop-icons.lock"), "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0                                  # already running
+    Desktop()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

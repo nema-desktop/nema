@@ -1,0 +1,721 @@
+#!/usr/bin/env python3
+"""nema-settings: one place for the settings of the Nema desktop.
+
+Every page changes a real setting and applies it at once (windows and taskbar settings
+restart the desktop shell by themselves; nothing needs a new login).
+Usage: nema-settings [--page windows|taskbar|appearance|keyboard|display|sound|network|startup|shortcuts|about]
+"""
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GdkPixbuf, GLib, Gtk  # noqa: E402
+
+HOME = os.path.expanduser("~")
+CONF = os.path.join(os.environ.get("XDG_CONFIG_HOME", os.path.join(HOME, ".config")), "nema")
+PREFS = os.path.join(CONF, "wm", "preferences")
+NEMA_CONF = os.path.join(CONF, "nema.conf")
+
+
+# ---------------------------------------------------------------- settings files
+def _read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def _write(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+
+
+def _set_line(path, pattern, line):
+    text = _read(path)
+    rx = re.compile(pattern, re.M)
+    text = rx.sub(lambda m: line, text, count=1) if rx.search(text) else text.rstrip("\n") + "\n" + line + "\n"
+    _write(path, text)
+
+
+def get_pref(key, default):
+    m = re.search(r'^\s*%s\s*=\s*(.*?)\s*(?:#.*)?$' % re.escape(key), _read(PREFS), re.M)
+    if not m:
+        return default
+    v = m.group(1)
+    return v[1:-1] if len(v) >= 2 and v[0] == v[-1] == '"' else v
+
+
+def set_pref(key, value):
+    shown = '"%s"' % value if isinstance(value, str) else str(int(value) if isinstance(value, bool) else value)
+    _set_line(PREFS, r'^\s*%s\s*=.*$' % re.escape(key), "%s=%s" % (key, shown))
+    schedule_shell_restart()
+
+
+def get_conf(name, default=""):
+    m = re.search(r'^\s*%s=("([^"]*)"|(\S*))' % re.escape(name), _read(NEMA_CONF), re.M)
+    return default if not m else (m.group(2) if m.group(2) is not None else m.group(3))
+
+
+def set_conf(name, value):
+    _set_line(NEMA_CONF, r'^\s*%s=.*$' % re.escape(name), '%s="%s"' % (name, value))
+
+
+_restart_timer = [None]
+
+
+def schedule_shell_restart():
+    """Apply window manager settings: restart the shell once, shortly after the last change."""
+    if _restart_timer[0]:
+        GLib.source_remove(_restart_timer[0])
+
+    def go():
+        _restart_timer[0] = None
+        if shutil.which("icewm") and subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "icewm"],
+                                                    capture_output=True).returncode == 0:
+            subprocess.Popen(["icewm", "--restart"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+        return False
+
+    _restart_timer[0] = GLib.timeout_add(700, go)
+
+
+def sh(cmd, timeout=6):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, r.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return 127, ""
+
+
+def in_background(work, done):
+    def run():
+        result = work()
+        GLib.idle_add(lambda: (done(result), False)[1])
+    threading.Thread(target=run, daemon=True).start()
+
+
+# ---------------------------------------------------------------- small widgets
+class Card(Gtk.ListBox):
+    def __init__(self):
+        super().__init__(selection_mode=Gtk.SelectionMode.NONE)
+        self.get_style_context().add_class("nema-card")
+
+    def row(self, title, subtitle=None, widget=None):
+        r = Gtk.ListBoxRow(activatable=False, selectable=False)
+        box = Gtk.Box(spacing=16, margin=12)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+        t = Gtk.Label(label=title, xalign=0, wrap=True)
+        text.pack_start(t, False, False, 0)
+        if subtitle:
+            s = Gtk.Label(label=subtitle, xalign=0, wrap=True)
+            s.get_style_context().add_class("dim-label")
+            text.pack_start(s, False, False, 0)
+        box.pack_start(text, True, True, 0)
+        if widget is not None:
+            widget.set_valign(Gtk.Align.CENTER)
+            box.pack_end(widget, False, False, 0)
+        r.add(box)
+        self.add(r)
+        return r
+
+
+class Page(Gtk.ScrolledWindow):
+    def __init__(self, title, intro=None):
+        super().__init__(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, margin=24)
+        h = Gtk.Label(label=title, xalign=0)
+        h.get_style_context().add_class("nema-title")
+        self.box.pack_start(h, False, False, 0)
+        if intro:
+            i = Gtk.Label(label=intro, xalign=0, wrap=True)
+            i.get_style_context().add_class("dim-label")
+            self.box.pack_start(i, False, False, 0)
+        clamp = Gtk.Box()
+        clamp.pack_start(self.box, True, True, 0)
+        self.add(clamp)
+
+    def card(self, heading=None):
+        if heading:
+            l = Gtk.Label(label=heading, xalign=0)
+            l.get_style_context().add_class("nema-heading")
+            self.box.pack_start(l, False, False, 0)
+        c = Card()
+        self.box.pack_start(c, False, False, 0)
+        return c
+
+    def note(self, text):
+        l = Gtk.Label(label=text, xalign=0, wrap=True)
+        l.get_style_context().add_class("dim-label")
+        self.box.pack_start(l, False, False, 0)
+        return l
+
+
+def pref_switch(card, title, subtitle, key, default=True, invert=False):
+    sw = Gtk.Switch(active=bool(int(get_pref(key, "1" if default else "0"))) != invert)
+    sw.connect("notify::active", lambda s, _p: set_pref(key, int(s.get_active() != invert)))
+    card.row(title, subtitle, sw)
+    return sw
+
+
+def pref_combo(card, title, subtitle, key, options, default):
+    cb = Gtk.ComboBoxText()
+    for label, _v in options:
+        cb.append_text(label)
+    cur = get_pref(key, default)
+    cb.set_active(next((i for i, (_l, v) in enumerate(options) if str(v) == str(cur)), 0))
+    cb.connect("changed", lambda c: set_pref(key, options[c.get_active()][1]))
+    card.row(title, subtitle, cb)
+    return cb
+
+
+# ---------------------------------------------------------------- pages
+def page_windows():
+    p = Page("Windows", "How windows behave. Changes apply immediately.")
+    c = p.card("Focus")
+    pref_combo(c, "Window focus", "Which window receives the keyboard", "ClickToFocus",
+               [("Click a window to focus it", 1), ("Focus follows the mouse", 0)], 1)
+    pref_switch(c, "Raise a window when it is focused", None, "RaiseOnFocus", False)
+    c = p.card("Moving and resizing")
+    pref_switch(c, "Snap windows to screen edges while moving", "Windows stick to the edges of the screen and of other windows", "SnapMove", True)
+    spin = Gtk.SpinButton.new_with_range(0, 200, 4)
+    spin.set_value(float(get_pref("EdgeResistance", "32")))
+    spin.connect("value-changed", lambda s: set_pref("EdgeResistance", int(s.get_value())))
+    c.row("Edge stickiness", "How far (in pixels) a window resists leaving an edge", spin)
+    c = p.card("Switching windows (Alt+Tab)")
+    pref_combo(c, "Window switcher layout", None, "QuickSwitchVertical",
+               [("Vertical list", 1), ("Horizontal strip", 0)], 1)
+    pref_switch(c, "Include minimized windows", None, "QuickSwitchToMinimized", True)
+    c = p.card("Workspaces")
+    m = re.search(r'^\s*WorkspaceNames\s*=(.*)$', _read(PREFS), re.M)
+    n = max(1, min(9, len(re.findall(r'"[^"]*"', m.group(1))) if m else 4))
+    spin = Gtk.SpinButton.new_with_range(1, 9, 1)
+    spin.set_value(n)
+
+    def set_workspaces(s):
+        names = ",".join('"%d"' % i for i in range(1, int(s.get_value()) + 1))
+        _set_line(PREFS, r'^\s*WorkspaceNames\s*=.*$', "WorkspaceNames=" + names)
+        schedule_shell_restart()
+    spin.connect("value-changed", set_workspaces)
+    c.row("Number of workspaces", "Switch with Ctrl+Alt+Left / Right", spin)
+    c = p.card("Snap layouts (keyboard)")
+    rows = [("Drag a window to an edge or corner", "Left / right: half  -  corner: quarter  -  top: maximize"),
+            ("Snap left / right half", "Super + Left / Right"), ("Maximize", "Super + Up"),
+            ("Restore the size (or minimize)", "Super + Down"), ("Top / bottom half", "Super + Shift + Up / Down"),
+            ("Corners", "Super + Ctrl (+ Shift) + Left / Right"), ("Thirds", "Super + Alt + Left / Up / Right"),
+            ("Centre the window", "Super + C"), ("Move to another screen", "Super + Shift + Left / Right"),
+            ("Show the desktop", "Super + D")]
+    for t, k in rows:
+        c.row(t, None, Gtk.Label(label=k))
+    return p
+
+
+def page_taskbar():
+    p = Page("Taskbar", "The bar with the window buttons, workspaces and the clock.")
+    c = p.card("Position")
+    pref_combo(c, "Taskbar position", None, "TaskBarAtTop", [("Bottom of the screen", 0), ("Top of the screen", 1)], 0)
+    pref_switch(c, "Hide the taskbar automatically", "It slides in when the pointer touches the screen edge", "TaskBarAutoHide", False)
+    c = p.card("Content")
+    pref_switch(c, "Show the clock", None, "TaskBarShowClock", True)
+    pref_combo(c, "Clock format", None, "TimeFormat",
+               [("12-hour (09:30 PM)", "%I:%M %p"), ("24-hour (21:30)", "%H:%M"), ("24-hour with seconds", "%H:%M:%S")], "%I:%M %p")
+    pref_switch(c, "Show workspace buttons", None, "TaskBarShowWorkspaces", True)
+    pref_switch(c, "Show windows of all workspaces", None, "TaskBarShowAllWindows", False)
+    pref_switch(c, "Show the notification area", None, "TaskBarShowTray", True)
+    return p
+
+
+def page_appearance():
+    p = Page("Appearance")
+    c = p.card("Wallpaper")
+    prev = Gtk.Image()
+
+    def show(path):
+        try:
+            prev.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 220, 130, True))
+        except GLib.Error:
+            prev.set_from_icon_name("image-x-generic", Gtk.IconSize.DIALOG)
+
+    cur = get_pref("DesktopBackgroundImage", "/usr/share/backgrounds/nema/nema-default.png")
+    show(cur)
+    btn = Gtk.Button(label="Choose a picture...")
+
+    def choose(_b):
+        d = Gtk.FileChooserDialog(title="Choose a wallpaper", action=Gtk.FileChooserAction.OPEN)
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Select", Gtk.ResponseType.OK)
+        f = Gtk.FileFilter()
+        f.set_name("Pictures")
+        f.add_mime_type("image/png"), f.add_mime_type("image/jpeg"), f.add_mime_type("image/webp"), f.add_mime_type("image/svg+xml")
+        d.add_filter(f)
+        d.set_current_folder("/usr/share/backgrounds" if os.path.isdir("/usr/share/backgrounds") else HOME)
+        if d.run() == Gtk.ResponseType.OK:
+            path = d.get_filename()
+            if shutil.which("nema-wallpaper"):
+                subprocess.Popen(["nema-wallpaper", "--apply", path], start_new_session=True)
+            set_pref("DesktopBackgroundImage", path)
+            set_pref("DesktopBackgroundScaled", 1)
+            show(path)
+        d.destroy()
+    btn.connect("clicked", choose)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+    box.pack_start(prev, False, False, 0)
+    box.pack_start(btn, False, False, 0)
+    c.row("Desktop background", "Applies immediately", box)
+    c = p.card("Desktop icons")
+    shown = get_conf("NEMA_DESKTOP_SHOW", "home trash").split()
+
+    def icon_switch(name, title):
+        sw = Gtk.Switch(active=name in shown)
+
+        def changed(s, _p):
+            now = [x for x in get_conf("NEMA_DESKTOP_SHOW", "home trash").split() if x != name]
+            if s.get_active():
+                now.append(name)
+            set_conf("NEMA_DESKTOP_SHOW", " ".join(now))
+            subprocess.run(["pkill", "-u", str(os.getuid()), "-f", "nema-desktop-icons"], capture_output=True)
+            GLib.timeout_add(400, lambda: (subprocess.Popen(["nema-desktop-icons"], start_new_session=True,
+                                                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL), False)[1])
+        sw.connect("notify::active", changed)
+        c.row(title, None, sw)
+    icon_switch("home", "Show Home on the desktop")
+    icon_switch("trash", "Show Trash on the desktop")
+    return p
+
+
+LAYOUTS = [("us", "English (US)"), ("gb", "English (UK)"), ("ara", "Arabic"), ("fr", "French"), ("de", "German"),
+           ("es", "Spanish"), ("it", "Italian"), ("pt", "Portuguese"), ("ru", "Russian"), ("tr", "Turkish"),
+           ("ir", "Persian"), ("il", "Hebrew"), ("gr", "Greek"), ("ua", "Ukrainian"), ("pl", "Polish"),
+           ("nl", "Dutch"), ("se", "Swedish"), ("jp", "Japanese"), ("kr", "Korean"), ("cn", "Chinese"), ("in", "Indian")]
+
+
+def page_keyboard():
+    p = Page("Keyboard", "Layouts and the key that switches between them.")
+    c = p.card("Layouts")
+    active = [x for x in get_conf("NEMA_KBD_LAYOUTS", "us,ara").split(",") if x]
+    boxes = {}
+
+    def apply_layouts(_w=None):
+        chosen = [code for code, _n in LAYOUTS if boxes[code].get_active()] or ["us"]
+        opts = get_conf("NEMA_KBD_OPTIONS", "grp:alt_shift_toggle")
+        set_conf("NEMA_KBD_LAYOUTS", ",".join(chosen))
+        sh(["setxkbmap", "-layout", ",".join(chosen), "-option", "", "-option", opts])
+
+    for code, name in LAYOUTS:
+        cb = Gtk.CheckButton(active=code in active)
+        cb.connect("toggled", apply_layouts)
+        boxes[code] = cb
+        c.row(name, code, cb)
+    c = p.card("Switching")
+    cb = Gtk.ComboBoxText()
+    opts = [("Alt + Shift", "grp:alt_shift_toggle"), ("Ctrl + Shift", "grp:ctrl_shift_toggle"),
+            ("Super + Space", "grp:win_space_toggle"), ("Caps Lock", "grp:caps_toggle")]
+    for l, _v in opts:
+        cb.append_text(l)
+    cur = get_conf("NEMA_KBD_OPTIONS", "grp:alt_shift_toggle")
+    cb.set_active(next((i for i, (_l, v) in enumerate(opts) if v == cur), 0))
+
+    def sw(w):
+        set_conf("NEMA_KBD_OPTIONS", opts[w.get_active()][1])
+        apply_layouts()
+    cb.connect("changed", sw)
+    c.row("Switch layout with", "Super + Space always works as well", cb)
+    return p
+
+
+def parse_xrandr():
+    rc, out = sh(["xrandr", "--query"])
+    outputs, cur = [], None
+    for line in out.splitlines():
+        m = re.match(r"^(\S+) connected", line)
+        if m:
+            cur = {"name": m.group(1), "modes": {}, "current": None}
+            outputs.append(cur)
+            continue
+        if re.match(r"^\S+ (disconnected|unknown)", line):
+            cur = None
+            continue
+        m = re.match(r"^\s+(\d+x\d+)\s+(.*)$", line)
+        if m and cur is not None:
+            rates = []
+            for tok in m.group(2).split():
+                r = re.match(r"([\d.]+)(\*?)", tok)
+                if r:
+                    rates.append(r.group(1))
+                    if r.group(2):
+                        cur["current"] = (m.group(1), r.group(1))
+            cur["modes"][m.group(1)] = rates
+    return outputs
+
+
+def confirm_display(prev_cmd):
+    d = Gtk.MessageDialog(message_type=Gtk.MessageType.QUESTION, text="Keep these display settings?")
+    d.add_buttons("Revert", Gtk.ResponseType.CANCEL, "Keep", Gtk.ResponseType.OK)
+    left = [15]
+    d.format_secondary_text("Reverting in %d seconds..." % left[0])
+
+    def tick():
+        left[0] -= 1
+        if left[0] <= 0:
+            d.response(Gtk.ResponseType.CANCEL)
+            return False
+        d.format_secondary_text("Reverting in %d seconds..." % left[0])
+        return True
+    t = GLib.timeout_add_seconds(1, tick)
+    keep = d.run() == Gtk.ResponseType.OK
+    GLib.source_remove(t) if left[0] > 0 else None
+    d.destroy()
+    if not keep:
+        sh(prev_cmd)
+
+
+def page_display():
+    p = Page("Display", "Resolution, refresh rate and brightness of each screen.")
+    outs = parse_xrandr()
+    if not outs:
+        p.note("No screens could be read (xrandr is not available).")
+        return p
+    for o in outs:
+        c = p.card(o["name"])
+        res_list = sorted(o["modes"], key=lambda r: -int(r.split("x")[0]) * int(r.split("x")[1]))
+        res_cb, rate_cb = Gtk.ComboBoxText(), Gtk.ComboBoxText()
+        for r in res_list:
+            res_cb.append_text(r)
+        cur = o["current"] or (res_list[0] if res_list else None, None)
+        if cur[0] in res_list:
+            res_cb.set_active(res_list.index(cur[0]))
+
+        def fill_rates(_w=None, o=o, res_cb=res_cb, rate_cb=rate_cb, cur=cur):
+            rate_cb.remove_all()
+            rates = o["modes"].get(res_cb.get_active_text() or "", [])
+            for r in rates:
+                rate_cb.append_text(r)
+            want = cur[1] if res_cb.get_active_text() == cur[0] else None
+            rate_cb.set_active(rates.index(want) if want in rates else 0)
+        res_cb.connect("changed", fill_rates)
+        fill_rates()
+        apply_btn = Gtk.Button(label="Apply")
+
+        def apply(_b, o=o, res_cb=res_cb, rate_cb=rate_cb, cur=cur):
+            res, rate = res_cb.get_active_text(), rate_cb.get_active_text()
+            if not res:
+                return
+            prev = ["xrandr", "--output", o["name"], "--mode", cur[0]] + (["--rate", cur[1]] if cur[1] else [])
+            sh(["xrandr", "--output", o["name"], "--mode", res] + (["--rate", rate] if rate else []))
+            confirm_display(prev)
+        apply_btn.connect("clicked", apply)
+        c.row("Resolution", None, res_cb)
+        c.row("Refresh rate (Hz)", None, rate_cb)
+        c.row("Apply", "You get 15 seconds to confirm; otherwise the old setting returns", apply_btn)
+        sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 30, 100, 5)
+        sc.set_value(100)
+        sc.set_size_request(220, -1)
+        sc.set_draw_value(False)
+        sc.connect("value-changed", lambda s, o=o: sh(["xrandr", "--output", o["name"], "--brightness", "%.2f" % (s.get_value() / 100)]))
+        c.row("Brightness", "Screen brightness in software (for screens without a brightness key)", sc)
+    return p
+
+
+def pactl_json(kind):
+    rc, out = sh(["pactl", "--format=json", "list", kind])
+    try:
+        return json.loads(out) if rc == 0 else []
+    except ValueError:
+        return []
+
+
+def page_sound():
+    p = Page("Sound")
+    rc, _ = sh(["pactl", "info"])
+    if rc != 0:
+        p.note("The sound server is not running (or pactl is not installed).")
+        return p
+    for title, kind, target in (("Output", "sinks", "sink"), ("Input", "sources", "source")):
+        c = p.card(title)
+        default = sh(["pactl", "get-default-" + target])[1].strip()
+        devs = [d for d in pactl_json(kind) if not d.get("name", "").endswith(".monitor")]
+        cb = Gtk.ComboBoxText()
+        for d in devs:
+            cb.append_text(d.get("description") or d["name"])
+        cb.set_active(next((i for i, d in enumerate(devs) if d["name"] == default), 0))
+        cb.connect("changed", lambda w, devs=devs, target=target: sh(["pactl", "set-default-" + target, devs[w.get_active()]["name"]]))
+        c.row("Device", None, cb)
+        out = sh(["pactl", "get-%s-volume" % target, "@DEFAULT_%s@" % target.upper()])[1]
+        m = re.search(r"(\d+)%", out)
+        sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 1)
+        sc.set_value(int(m.group(1)) if m else 50)
+        sc.set_size_request(260, -1)
+        sc.set_draw_value(True)
+        sc.connect("value-changed", lambda s, target=target: sh(["pactl", "set-%s-volume" % target, "@DEFAULT_%s@" % target.upper(), "%d%%" % int(s.get_value())]))
+        c.row("Volume", None, sc)
+        muted = "yes" in sh(["pactl", "get-%s-mute" % target, "@DEFAULT_%s@" % target.upper()])[1]
+        sw = Gtk.Switch(active=muted)
+        sw.connect("notify::active", lambda s, _p, target=target: sh(["pactl", "set-%s-mute" % target, "@DEFAULT_%s@" % target.upper(), "1" if s.get_active() else "0"]))
+        c.row("Mute", None, sw)
+    return p
+
+
+def page_network():
+    p = Page("Network", "Wi-Fi and wired connections (uses NetworkManager).")
+    if not shutil.which("nmcli"):
+        p.note("NetworkManager is not installed.")
+        return p
+    status = p.card("Connections")
+    wifi = p.card("Wi-Fi networks")
+    state = {"status": [], "wifi": []}
+
+    def clear(card):
+        for ch in card.get_children():
+            card.remove(ch)
+
+    def refresh(*_):
+        def work():
+            dev = sh(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])[1]
+            radio = sh(["nmcli", "radio", "wifi"])[1].strip()
+            nets = sh(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi", "list"], 15)[1]
+            return dev, radio, nets
+
+        def done(res):
+            dev, radio, nets = res
+            clear(status)
+            clear(wifi)
+            for line in dev.splitlines():
+                d = line.split(":")
+                if len(d) >= 4 and d[1] in ("ethernet", "wifi"):
+                    status.row(("Wired" if d[1] == "ethernet" else "Wi-Fi") + " (%s)" % d[0], d[3] or d[2], Gtk.Label(label=d[2]))
+            sw = Gtk.Switch(active=radio == "enabled")
+            sw.connect("notify::active", lambda s, _p: (sh(["nmcli", "radio", "wifi", "on" if s.get_active() else "off"]), GLib.timeout_add(2500, lambda: (refresh(), False)[1])))
+            wifi.row("Wi-Fi", None, sw)
+            seen = set()
+            for line in nets.splitlines():
+                f = re.split(r"(?<!\\):", line)
+                if len(f) < 4 or not f[1] or f[1] in seen:
+                    continue
+                seen.add(f[1])
+                ssid = f[1].replace("\\:", ":")
+                b = Gtk.Button(label="Connected" if f[0] == "*" else "Connect", sensitive=f[0] != "*")
+                b.connect("clicked", lambda _b, ssid=ssid, sec=f[3]: connect(ssid, sec))
+                wifi.row(ssid, "Signal %s%%%s" % (f[2], "  -  secured" if f[3] else ""), b)
+            status.show_all()
+            wifi.show_all()
+        in_background(work, done)
+
+    def connect(ssid, secure):
+        pw = None
+        if secure:
+            d = Gtk.Dialog(title="Password for " + ssid)
+            d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Connect", Gtk.ResponseType.OK)
+            d.set_default_response(Gtk.ResponseType.OK)
+            e = Gtk.Entry(visibility=False, activates_default=True)
+            d.get_content_area().pack_start(e, True, True, 12)
+            d.show_all()
+            ok = d.run() == Gtk.ResponseType.OK
+            pw = e.get_text()
+            d.destroy()
+            if not ok:
+                return
+        in_background(lambda: sh(["nmcli", "device", "wifi", "connect", ssid] + (["password", pw] if pw else []), 40), lambda r: refresh())
+
+    refresh()
+    return p
+
+
+def page_startup():
+    p = Page("Startup", "Parts of the desktop that start with your session. Changes apply at the next login.")
+    c = p.card("Components")
+    rc, out = sh(["nema-autostart", "--list"])
+    off = get_conf("NEMA_DISABLE", "").split()
+    found = False
+    for line in out.splitlines():
+        m = re.match(r"^(start|skip)\s+(\S+)\s+prio\s+\d+\s+phase\s+\d+\s*(.*)$", line)
+        if not m:
+            continue
+        found = True
+        status, name, reason = m.groups()
+        sw = Gtk.Switch(active=name not in off)
+
+        def toggled(s, _p, name=name):
+            now = [x for x in get_conf("NEMA_DISABLE", "").split() if x != name]
+            if not s.get_active():
+                now.append(name)
+            set_conf("NEMA_DISABLE", " ".join(now))
+        sw.connect("notify::active", toggled)
+        c.row(name, reason.strip() if status == "skip" else "Runs at login", sw)
+    if not found:
+        p.note("The component list is not available (nema-autostart not found).")
+    return p
+
+
+KEY_NAMES = {"WinClose": "Close the window", "WinMaximize": "Maximize", "WinMinimize": "Minimize", "WinRestore": "Restore",
+             "WinTileLeft": "Snap to the left half", "WinTileRight": "Snap to the right half", "WinTileTop": "Snap to the top half",
+             "WinTileBottom": "Snap to the bottom half", "WinTileTopLeft": "Snap to the top-left corner",
+             "WinTileTopRight": "Snap to the top-right corner", "WinTileBottomLeft": "Snap to the bottom-left corner",
+             "WinTileBottomRight": "Snap to the bottom-right corner", "WinTileCenter": "Centre the window",
+             "SysShowDesktop": "Show the desktop", "SysSwitchNext": "Next window", "SysSwitchLast": "Previous window",
+             "SysMenu": "Classic menu"}
+CMD_NAMES = {"nema-snap left": "Snap to the left half", "nema-snap right": "Snap to the right half",
+             "nema-snap maximize": "Maximize", "nema-snap restore": "Restore, or minimize", "nema-snap top": "Snap to the top half",
+             "nema-snap bottom": "Snap to the bottom half", "nema-snap topleft": "Snap to the top-left corner",
+             "nema-snap topright": "Snap to the top-right corner", "nema-snap bottomleft": "Snap to the bottom-left corner",
+             "nema-snap bottomright": "Snap to the bottom-right corner", "nema-snap center": "Centre the window",
+             "nema-snap third-left": "Left third of the screen", "nema-snap third-center": "Middle third of the screen",
+             "nema-snap third-right": "Right third of the screen", "nema-snap monitor-prev": "Move to the previous screen",
+             "nema-snap monitor-next": "Move to the next screen", "nema-start": "Open Nema Start", "nema-kbd next": "Next keyboard layout", "nema-kbd prev": "Previous keyboard layout",
+             "nema-open terminal": "Open a terminal", "nema-open files": "Open the file manager", "nema-power lock": "Lock the screen",
+             "nema-power menu": "Power menu", "icewm --restart": "Restart the desktop shell", "nema-screenshot full": "Screenshot of the screen",
+             "nema-screenshot area": "Screenshot of an area", "nema-screenshot window": "Screenshot of a window",
+             "nema-volume up": "Volume up", "nema-volume down": "Volume down", "nema-volume mute": "Mute"}
+
+
+def page_shortcuts():
+    p = Page("Shortcuts", "All keyboard shortcuts of the desktop.")
+    c = p.card("Windows")
+    for k, v in re.findall(r'^\s*Key(\w+)\s*=\s*"([^"]+)"', _read(PREFS), re.M):
+        if k in KEY_NAMES:
+            c.row(KEY_NAMES[k], None, Gtk.Label(label=v))
+    c.row("Switch between windows", None, Gtk.Label(label="Alt+Tab"))
+    c.row("Close the window", None, Gtk.Label(label="Alt+F4"))
+    c = p.card("Applications and system")
+    for k, cmd in re.findall(r'^key\s+"([^"]+)"\s+(.+?)\s*$', _read(os.path.join(CONF, "wm", "keys")), re.M):
+        c.row(CMD_NAMES.get(cmd, cmd), None, Gtk.Label(label=k))
+    return p
+
+
+def page_about():
+    p = Page("About")
+    ver = sh(["nema-session", "--version"])[1].strip() or "Nema Desktop"
+    c = p.card()
+    img = Gtk.Image.new_from_icon_name("nema", Gtk.IconSize.DIALOG)
+    c.row(ver, "A lightweight desktop for Helwan Linux", img)
+    c = p.card("Maintenance")
+    out = Gtk.TextView(editable=False, monospace=True, left_margin=8, right_margin=8, top_margin=8, bottom_margin=8)
+    out.set_size_request(-1, 260)
+    scroller = Gtk.ScrolledWindow()
+    scroller.add(out)
+    scroller.set_no_show_all(True)
+    b = Gtk.Button(label="Run system check")
+
+    def check(_b):
+        scroller.show()
+        out.get_buffer().set_text("Checking...")
+        in_background(lambda: sh(["nema-doctor"], 30)[1], lambda t: out.get_buffer().set_text(t or "nema-doctor is not available."))
+    b.connect("clicked", check)
+    c.row("System check", "Shows what is installed and what is missing", b)
+    r = Gtk.Button(label="Restart")
+    r.connect("clicked", lambda _b: schedule_shell_restart())
+    c.row("Restart the desktop shell", "Reloads windows, taskbar and menus without logging out", r)
+    p.box.pack_start(scroller, False, False, 0)
+    return p
+
+
+PAGES = [("windows", "Windows", "preferences-system-windows", page_windows, "window focus snap resize edge alt tab workspace desktop maximize"),
+         ("taskbar", "Taskbar", "view-list-symbolic", page_taskbar, "taskbar clock time hide panel position tray"),
+         ("appearance", "Appearance", "preferences-desktop-wallpaper", page_appearance, "wallpaper background picture desktop icons theme"),
+         ("keyboard", "Keyboard", "input-keyboard", page_keyboard, "keyboard layout language arabic english switch"),
+         ("display", "Display", "video-display", page_display, "display screen resolution brightness refresh monitor"),
+         ("sound", "Sound", "audio-volume-high", page_sound, "sound volume microphone speaker output input mute audio"),
+         ("network", "Network", "network-wireless", page_network, "network wifi wi-fi internet ethernet connection"),
+         ("startup", "Startup", "system-run", page_startup, "startup autostart login components programs"),
+         ("shortcuts", "Shortcuts", "preferences-desktop-keyboard-shortcuts", page_shortcuts, "shortcut keys hotkeys keyboard super"),
+         ("about", "About", "help-about", page_about, "about version system check doctor restart")]
+
+CSS = b"""
+.nema-title { font-size: 22px; font-weight: bold; }
+.nema-heading { font-weight: bold; margin-top: 6px; }
+.nema-card { background: @theme_base_color; border: 1px solid alpha(@theme_fg_color, 0.14); border-radius: 8px; }
+.nema-side row { padding: 6px 8px; }
+.nema-side { background: alpha(@theme_fg_color, 0.04); }
+"""
+
+
+class Settings(Gtk.Window):
+    def __init__(self, page):
+        super().__init__(title="Settings")
+        self.set_default_size(920, 640)
+        self.set_icon_name("preferences-system")
+        prov = Gtk.CssProvider()
+        prov.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        main = Gtk.Box()
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        side.get_style_context().add_class("nema-side")
+        self.search = Gtk.SearchEntry(placeholder_text="Search settings", margin=8)
+        side.pack_start(self.search, False, False, 0)
+        self.list = Gtk.ListBox()
+        self.list.set_filter_func(self.filter)
+        side.pack_start(self.list, True, True, 0)
+        side.set_size_request(220, -1)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        self.built = {}
+        for pid, title, icon, _fn, _kw in PAGES:
+            row = Gtk.ListBoxRow()
+            row.pid = pid
+            box = Gtk.Box(spacing=10)
+            theme = Gtk.IconTheme.get_default()
+            name = next((n for n in (icon, icon.replace("-symbolic", ""), "preferences-system") if theme.has_icon(n)), "image-missing")
+            box.pack_start(Gtk.Image.new_from_icon_name(name, Gtk.IconSize.BUTTON), False, False, 0)
+            box.pack_start(Gtk.Label(label=title, xalign=0), True, True, 0)
+            row.add(box)
+            self.list.add(row)
+        self.list.connect("row-selected", self.on_row)
+        self.search.connect("search-changed", self.on_search)
+        main.pack_start(side, False, False, 0)
+        main.pack_start(self.stack, True, True, 0)
+        self.add(main)
+        self.show_all()
+        self.select(page)
+
+    def filter(self, row):
+        q = self.search.get_text().strip().lower()
+        if not q:
+            return True
+        entry = next(e for e in PAGES if e[0] == row.pid)
+        return q in entry[1].lower() or q in entry[4]
+
+    def on_search(self, _e):
+        self.list.invalidate_filter()
+        for row in self.list.get_children():
+            if self.filter(row):
+                self.list.select_row(row)
+                break
+
+    def select(self, pid):
+        for row in self.list.get_children():
+            if row.pid == pid:
+                self.list.select_row(row)
+                return
+        self.list.select_row(self.list.get_row_at_index(0))
+
+    def on_row(self, _lb, row):
+        if row is None:
+            return
+        if row.pid not in self.built:
+            fn = next(e[3] for e in PAGES if e[0] == row.pid)
+            page = fn()
+            self.built[row.pid] = page
+            self.stack.add_named(page, row.pid)
+            page.show_all()
+        self.stack.set_visible_child_name(row.pid)
+
+
+def main():
+    page = "windows"
+    if "--page" in sys.argv:
+        i = sys.argv.index("--page")
+        page = sys.argv[i + 1] if i + 1 < len(sys.argv) else page
+    win = Settings(page)
+    win.connect("destroy", Gtk.main_quit)
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

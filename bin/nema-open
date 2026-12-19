@@ -15,8 +15,10 @@ kind="${1:-}"
 
 
 case "$kind" in
-    files)     for p in $NEMA_FILE_MANAGER nema-files nemo thunar pcmanfm dolphin; do
-                   command -v "$p" >/dev/null 2>&1 && exec "$p" "$@"; done ;;
+    files)     for p in $NEMA_FILE_MANAGER nema-files; do
+                   command -v "$p" >/dev/null 2>&1 && exec "$p" "$@"; done
+               # no Nema file manager: let the system open the folder with whatever handles it
+               command -v xdg-open >/dev/null 2>&1 && exec xdg-open "${1:-$HOME}" ;;
     terminal)  for p in $NEMA_TERMINAL hel-terminal x-terminal-emulator xterm; do
                    command -v "$p" >/dev/null 2>&1 && exec "$p" "$@"; done ;;
     wallpaper) command -v nema-wallpaper >/dev/null 2>&1 && exec nema-wallpaper "$@" ;;

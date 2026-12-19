@@ -1,12 +1,179 @@
-#!/bin/sh
-# nema-polkit-agent: run the first polkit authentication agent that is installed.
-for agent in /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 \
-             /usr/lib/polkit-gnome-authentication-agent-1 \
-             /usr/lib/mate-polkit/polkit-mate-authentication-agent-1 \
-             /usr/lib/xfce-polkit/xfce-polkit \
-             /usr/bin/lxpolkit \
-             /usr/bin/lxqt-policykit-agent; do
-    [ -x "$agent" ] && exec "$agent"
-done
-echo "nema-polkit-agent: no polkit authentication agent is installed (install polkit-gnome)" >&2
-exit 1
+#!/usr/bin/env python3
+"""nema-polkit-agent: the password prompt for administrative tasks (polkit authentication agent).
+
+Runs in the background; when a program needs administrator rights, polkit asks this agent,
+which shows a small dialog and passes the password to polkit's own helper.
+"""
+import grp
+import os
+import pwd
+import signal
+import sys
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Polkit", "1.0")
+gi.require_version("PolkitAgent", "1.0")
+from gi.repository import Gio, GLib, Gtk, Polkit, PolkitAgent  # noqa: E402
+
+OBJECT_PATH = "/org/nema/PolkitAuthenticationAgent"
+
+
+def user_names(identities):
+    """The users that may authenticate, as names (groups are expanded to their members)."""
+    names = []
+    for ident in identities:
+        if isinstance(ident, Polkit.UnixUser):
+            try:
+                names.append(pwd.getpwuid(ident.get_uid()).pw_name)
+            except KeyError:
+                pass
+        elif isinstance(ident, Polkit.UnixGroup):
+            try:
+                g = grp.getgrgid(ident.get_gid())
+                names += list(g.gr_mem)
+                names += [p.pw_name for p in pwd.getpwall() if p.pw_gid == g.gr_gid]
+            except KeyError:
+                pass
+    seen = []
+    for n in names:
+        if n not in seen:
+            seen.append(n)
+    me = pwd.getpwuid(os.getuid()).pw_name
+    return sorted(seen, key=lambda n: (n != me, n))
+
+
+class Request:
+    def __init__(self, task, message, icon_name, cookie, identities, cancellable):
+        self.task, self.cookie, self.cancellable = task, cookie, cancellable
+        self.session, self.finished, self.waiting = None, False, False
+        self.users = user_names(identities)
+        if not self.users:
+            self.finish()
+            return
+        d = Gtk.Dialog(title="Authentication required")
+        d.set_default_size(420, -1)
+        d.set_position(Gtk.WindowPosition.CENTER)
+        d.set_keep_above(True)
+        d.set_icon_name("dialog-password")
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Authenticate", Gtk.ResponseType.OK)
+        d.set_default_response(Gtk.ResponseType.OK)
+        box = d.get_content_area()
+        box.set_spacing(10)
+        box.set_border_width(14)
+        head = Gtk.Label(label=message, xalign=0, wrap=True)
+        head.get_style_context().add_class("title")
+        box.pack_start(head, False, False, 0)
+        self.user_box = Gtk.ComboBoxText()
+        for u in self.users:
+            self.user_box.append_text(u)
+        self.user_box.set_active(0)
+        self.user_box.connect("changed", lambda *_: self.restart())
+        if len(self.users) > 1:
+            box.pack_start(self.user_box, False, False, 0)
+        self.prompt = Gtk.Label(label="Password:", xalign=0)
+        box.pack_start(self.prompt, False, False, 0)
+        self.entry = Gtk.Entry(visibility=False, activates_default=True, sensitive=False)
+        box.pack_start(self.entry, False, False, 0)
+        self.status = Gtk.Label(label="", xalign=0, wrap=True)
+        box.pack_start(self.status, False, False, 0)
+        d.connect("response", self.on_response)
+        d.connect("delete-event", lambda *_: (self.cancel(), True)[1])
+        self.dialog = d
+        d.show_all()
+        d.present()
+        if cancellable:
+            cancellable.connect(self.cancel)
+        self.start()
+
+    def start(self):
+        user = self.user_box.get_active_text()
+        ident = Polkit.UnixUser.new_for_name(user)
+        self.session = PolkitAgent.Session.new(ident, self.cookie)
+        self.session.connect("request", self.on_request)
+        self.session.connect("show-error", lambda s, t: self.status.set_text(t))
+        self.session.connect("show-info", lambda s, t: self.status.set_text(t))
+        self.session.connect("completed", self.on_completed)
+        self.session.initiate()
+
+    def restart(self):
+        if self.session and not self.finished:
+            self.session.cancel()
+            self.waiting = False
+            self.entry.set_sensitive(False)
+            GLib.idle_add(self.start)
+
+    def on_request(self, session, prompt, echo_on):
+        self.prompt.set_text(prompt.strip() or "Password:")
+        self.entry.set_visibility(bool(echo_on))
+        self.entry.set_text("")
+        self.entry.set_sensitive(True)
+        self.entry.grab_focus()
+        self.waiting = True
+
+    def on_response(self, dialog, rid):
+        if rid == Gtk.ResponseType.OK and self.waiting:
+            self.waiting = False
+            self.entry.set_sensitive(False)
+            self.session.response(self.entry.get_text())
+        elif rid != Gtk.ResponseType.OK:
+            self.cancel()
+
+    def on_completed(self, session, gained):
+        if self.finished:
+            return
+        if gained:
+            self.finish()
+        else:
+            self.status.set_text("Authentication failed. Try again.")
+            GLib.idle_add(self.start)
+
+    def cancel(self, *_):
+        if not self.finished:
+            if self.session:
+                self.session.cancel()
+            self.finish()
+
+    def finish(self):
+        if self.finished:
+            return
+        self.finished = True
+        if getattr(self, "dialog", None):
+            self.dialog.destroy()
+        self.task.return_boolean(True)
+
+
+class Agent(PolkitAgent.Listener):
+    def do_initiate_authentication(self, action_id, message, icon_name, details, cookie,
+                                   identities, cancellable, callback, *rest):
+        task = Gio.Task.new(self, cancellable, callback, rest[0] if rest else None)
+        Request(task, message, icon_name, cookie, identities, cancellable)
+
+    def do_initiate_authentication_finish(self, res):
+        try:
+            return res.propagate_boolean()
+        except GLib.Error:
+            return False
+
+
+def main():
+    agent = Agent()
+    try:
+        subject = Polkit.UnixSession.new_for_process_sync(os.getpid(), None)
+    except GLib.Error:
+        subject = Polkit.UnixProcess.new(os.getpid())
+    try:
+        handle = agent.register(PolkitAgent.RegisterFlags.NONE, subject, OBJECT_PATH, None)
+    except GLib.Error as err:
+        print(f"nema-polkit-agent: cannot register: {err.message}", file=sys.stderr)
+        return 1
+    signal.signal(signal.SIGTERM, lambda *_: Gtk.main_quit())
+    signal.signal(signal.SIGINT, lambda *_: Gtk.main_quit())
+    Gtk.main()
+    del handle
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
