@@ -96,6 +96,14 @@ for f in /usr/share/xsessions/nema-desktop.desktop \
     if [ -r "$f" ]; then echo "  [ok]       $f"
     else echo "  [MISSING]  $f"; missing=$((missing + 1)); fi
 done
+if command -v nema-hide-wm-sessions >/dev/null 2>&1; then
+    sess="$(nema-hide-wm-sessions --status 2>&1)"; vis=$?
+    if [ "$vis" -eq 0 ]; then echo "  [ok]       login screen offers only Nema Desktop (IceWM session hidden)"
+    else
+        echo "  [warn]     the login screen also offers IceWM; run: sudo nema-hide-wm-sessions"
+        printf '%s\n' "$sess" | sed 's/^/             /'; warn=$((warn + 1))
+    fi
+fi
 if [ -d "$NEMA_CONF" ]; then echo "  [ok]       $NEMA_CONF"
 else echo "  [info]     $NEMA_CONF will be created at the first Nema login"; fi
 for f in "$NEMA_CONF"/*.nema-new "$NEMA_CONF"/icewm/*.nema-new; do

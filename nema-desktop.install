@@ -1,6 +1,7 @@
 post_install() {
     echo ":: Nema Desktop installed."
     echo "   Log out and choose \"Nema Desktop\" in your display manager."
+    echo "   The plain IceWM session is hidden from the login screen (pacman hook)."
     echo "   Your settings are created in ~/.config/nema at the first login."
     echo "   Run 'nema-doctor' at any time to check the installation."
 }

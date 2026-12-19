@@ -1,4 +1,4 @@
-# Nema Desktop 1.3.0
+# Nema Desktop 1.3.1
 
 Nema Desktop is a lightweight X11 desktop for Helwan Linux. This repository is the
 **session and the glue**: it starts the components, wires them together and ships the
@@ -96,6 +96,7 @@ yours as `<name>.nema-new`. `nema-reset` backs up and restores the defaults. Log
 | `nema-open` | opens the preferred `files`, `terminal` or `wallpaper` program |
 | `nema-autostart` | starts the XDG autostart applications (`--list` shows the decisions) |
 | `nema-power` | lock, logout, suspend, reboot, poweroff |
+| `nema-hide-wm-sessions` | keeps the plain IceWM session off the login screen (run by a pacman hook; `--status`, `--restore`) |
 | `nema-screenshot`, `nema-volume` | screenshots, volume keys |
 
 ## What has been tested

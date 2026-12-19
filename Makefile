@@ -4,13 +4,16 @@ PREFIX  ?= /usr
 DESTDIR ?=
 
 BINS     = nema-session nema-power nema-volume nema-screenshot nema-reset nema-doctor nema-kbd nema-open nema-autostart \
-           nema-polkit-agent nema-notifyd nema-picom nema-wallpaper-default
+           nema-polkit-agent nema-notifyd nema-picom nema-wallpaper-default nema-hide-wm-sessions
 SHARE    = $(DESTDIR)$(PREFIX)/share
 DEFAULTS = $(SHARE)/nema-desktop/defaults
 
 install:
 	for b in $(BINS); do install -Dm755 bin/$$b $(DESTDIR)$(PREFIX)/bin/$$b; done
 	install -Dm644 nema-desktop.desktop $(SHARE)/xsessions/nema-desktop.desktop
+	# pacman hooks: keep the plain IceWM session off the login screen, also after icewm upgrades
+	install -Dm644 data/hooks/nema-hide-icewm-session.hook $(SHARE)/libalpm/hooks/nema-hide-icewm-session.hook
+	install -Dm644 data/hooks/nema-restore-wm-sessions.hook $(SHARE)/libalpm/hooks/nema-restore-wm-sessions.hook
 	# Defaults copied to ~/.config/nema at the first Nema login
 	install -d $(DEFAULTS)/icewm
 	install -m644 data/defaults/nema.conf data/defaults/dunstrc data/defaults/picom.conf $(DEFAULTS)/

@@ -1,6 +1,6 @@
 # Maintainer: Helwan Linux
 pkgname=nema-desktop
-pkgver=1.3.0
+pkgver=1.3.1
 pkgrel=1
 pkgdesc="Nema Desktop: a lightweight, integrated X11 desktop for Helwan Linux"
 arch=('any')

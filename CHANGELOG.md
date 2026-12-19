@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.1
+
+- **The login screen offers only Nema Desktop.** The icewm package ships its own session file
+  (`icewm-session.desktop`), so LightDM, SDDM and GDM listed a plain IceWM session next to Nema.
+  New `nema-hide-wm-sessions` marks the IceWM session files `Hidden=true` / `NoDisplay=true`
+  (nothing is deleted, `--restore` undoes it exactly), and two pacman hooks run it after
+  `icewm` or `nema-desktop` is installed or upgraded, and undo it when Nema is removed.
+  Checked against the real liblightdm session list. `nema-doctor` warns when IceWM is still visible.
+- `tests/test_sessions.py`: 9 tests for the above (`make test` now runs 26).
+
 ## 1.3.0
 
 - **Component model.** The session no longer names any part of the desktop. Parts are
