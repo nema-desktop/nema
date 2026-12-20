@@ -5,4 +5,4 @@ Exec=nema-session
 TryExec=nema-session
 Icon=nema
 Type=Application
-DesktopNames=Nema
+DesktopNames=Nema;IceWM

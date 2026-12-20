@@ -1,6 +1,6 @@
 # Maintainer: Helwan Linux
 pkgname=nema-desktop
-pkgver=1.3.0
+pkgver=1.6.0
 pkgrel=1
 pkgdesc="Nema Desktop: a lightweight, integrated X11 desktop for Helwan Linux"
 arch=('any')
@@ -8,30 +8,30 @@ url="https://github.com/helwan-linux"
 license=('GPL3')
 depends=(
     # Window manager and Helwan applications
-    'icewm' 'hel-terminal' 'hel-compress' 'hpi'
+    'icewm' 'nema-files' 'hel-terminal' 'hel-compress' 'hpi'
     # Session services
-    'picom' 'dunst' 'volumeicon' 'xdgmenumaker'
-    'polkit' 'dbus' 'glib2' 'procps-ng'
-    # Nema's own desktop icons, password prompt and settings (Python and GTK)
-    'python-gobject' 'python-cairo' 'gtk3' 'xorg-xrandr' 'xdotool' 'wmctrl' 'networkmanager'
+    'picom' 'dunst' 'network-manager-applet' 'volumeicon' 'xdgmenumaker'
+    'polkit' 'polkit-gnome' 'dbus' 'glib2' 'procps-ng'
     # Nema components
-    'nema-start' 'python'
+    'nema-start' 'python' 'python-gobject' 'python-cairo' 'libxss'
     # Tools used by the Nema scripts
     'libnotify' 'scrot' 'i3lock' 'libpulse'
-    'xorg-setxkbmap' 'xorg-xsetroot' 'xorg-xmessage'
+    'xorg-setxkbmap' 'xorg-xsetroot' 'xorg-xset' 'xorg-xprop' 'xorg-xrandr' 'xdotool'
     # Fonts
     'ttf-dejavu'
 )
 makedepends=('make')
 optdepends=(
-    'nema-panel: the Nema taskbar, started automatically and replacing the built-in taskbar'
+    'nema-panel: the Nema taskbar, started automatically and replacing the IceWM taskbar'
     'nema-wallpaper: wallpaper manager, with "Change Wallpaper" in the desktop right-click menu'
-    'nema-files: Nema file manager (used by the Files button when installed)'
     'xorg-xkbcomp: layout names for nema-kbd'
+    'wireplumber: volume keys on PipeWire (wpctl)'
+    'brightnessctl: brightness keys'
+    'playerctl: media keys'
+    'xorg-xmessage: fallback power dialog when GTK is unavailable'
     'alsa-utils: volume keys on systems without PulseAudio or PipeWire'
     'xclip: copy screenshots to the clipboard'
     'blueman: Bluetooth tray icon'
-    'network-manager-applet: network icon in the tray (Network settings work without it)'
 )
 install=nema-desktop.install
 

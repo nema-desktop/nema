@@ -1,25 +1,112 @@
 # Changelog
 
-## Unreleased
+## 1.6.0
 
-- **`nema-settings`**: a Settings app with a search box. Windows, taskbar, appearance (wallpaper,
-  desktop icons), keyboard, display (resolution with a safety revert, brightness), sound, network
-  (Wi-Fi), startup components, shortcuts and a system check. Changes apply at once.
-- **`nema-snap`**: window layouts with `Super+arrows` (halves, maximize, restore), quarters,
-  thirds, centre and "move to the other screen"; dragging a window to a screen edge or corner
-  snaps it. Windows remember their old size. (The window manager's own tile keys fail when two
-  are pressed one after the other, so Nema does the snapping itself.)
-- **No dependency on any other desktop environment.** The desktop icons (`nema-desktop-icons`)
-  and the password prompt for administrative tasks (`nema-polkit-agent`) are now written for
-  Nema; Nemo and polkit-gnome are no longer required, and the network applet is optional.
-- **Title bar fixed.** The button images were one frame high and transparent, so each button was
-  half drawn on a black block. They are now opaque two-frame images, wide like Windows buttons,
-  with hover and pressed looks; the title bar is 30 px high and the borders and corners are
-  easier to grab for resizing.
-- **Nema-only branding.** Nothing the user sees names the underlying window manager any
-  more: the session's desktop name is `Nema`, messages and the system check use neutral
-  wording, and the window-manager settings live in `~/.config/nema/wm`. A settings folder
-  from an older version is moved there automatically at the next login.
+- **Drag to snap** (`nema-edge-snap`, a session component): drag a window by its title bar to a screen edge, a
+  translucent rectangle shows the target, release to place it. Left/right edge: half; top edge: maximize;
+  a corner: quarter. It calls `nema-snap`, so the result equals the keyboard shortcuts. Several monitors: only the
+  outer edges of the whole screen count. Resizing, text selection, file drags, panels and the desktop are ignored.
+  Found and fixed while testing on a real IceWM 3.4.5: the window manager moves the window a moment after the
+  pointer, so the first look at "did the window move?" said no; it now looks again for up to a second.
+  `NEMA_DISABLE=edge-snap` switches it off.
+- **Task manager** (`nema-taskmgr`, `Ctrl+Shift+Esc`, also in Nema Start): processes with CPU and memory, search,
+  "End task" (SIGTERM) and "Force quit" (SIGKILL, asks first; also `Delete` / `Shift+Delete`), an option to show
+  every user's processes, one window only. It refuses to end PID 1 and itself. Arabic translations.
+- Tests: `tests/test_features.py` (19 tests). Whole suite: 122 tests.
+- Tried on a virtual X server with a real IceWM and picom: drag to the left edge (preview and snap), to the top edge
+  (maximize), to a corner (quarter); selecting text and resizing did not snap; the task manager listed processes,
+  filtered by name, and ended a real process. Not tried: real hardware, several real monitors (only the zone
+  calculation is tested for those), a touch screen.
+
+## 1.5.1
+
+Independent of every other desktop:
+- **Nemo is gone**: removed from the dependencies, the autostart, the favourites, the doctor and the docs.
+  `nema-files` is now a required package and the only file manager: the Files buttons
+  (`nema-open files`) call it and nothing else; no fallback to Thunar, PCManFM or Dolphin. Same for
+  `nema-admin files`. The terminal fallback `x-terminal-emulator` (which can be another desktop's) is gone.
+- **Desktop icons come from Nema Files** (`nema-files --desktop`), started by the session component
+  `nema-desktop-icons` (only in the Nema session). Note: the autostart file that Nema Files installs itself says
+  `OnlyShowIn=X-Nema;ICEWM;`, which never matches `XDG_CURRENT_DESKTOP=Nema:IceWM`, so it would not start
+  here; the Nema session now starts it. Nema Files allows one desktop instance, so a later fix there is harmless.
+- `NEMA_FILE_MANAGER` is not a setting any more.
+
+Open as Administrator, from Nema Files itself (tried in the real Nema Files 0.9.1, built from its sources, on a
+virtual X server, with a recording stand-in for `pkexec`):
+- Right-click a **folder**: *Open as Administrator*. Right-click the **empty space**: *Open This Folder as
+  Administrator*. Right-click a **file**: *Edit as Administrator* (needs `NEMA_EDITOR` in `nema.conf`).
+  These are three `.action` files in `/usr/share/nema-files/actions`; each runs `nema-admin`.
+- Nema Files' own *File > Open as Administrator* works too.
+
+Also: login badge icons (`data/icons`), 103 tests (`tests/test_independence.py` is new).
+
+
+## 1.5.0
+
+New:
+- **Administrator access** (`nema-admin`): `files`, `terminal`, `edit`, `open`, `app`, `run`, `check`.
+  Built on `pkexec` with a minimal environment (only `DISPLAY`, `XAUTHORITY`, language variables),
+  a private D-Bus session, absolute program paths, resolved file arguments, and a log in
+  `~/.cache/nema/admin.log`. It first makes sure a password window can appear (it starts the Nema
+  agent if none runs) and otherwise stops with a clear message instead of hanging.
+- **Nema Start**: right-click an application, "Run as administrator"; entries "Files (Administrator)"
+  and "Terminal (Administrator)".
+- **nema-files**: `nema-admin open PATH...` and `nema-admin files FOLDER` are the calls for its right-click
+  entries. By default `nema-admin` uses only Nema's own programs (`nema-files`, `hel-terminal`, `xterm`);
+  programs of other desktops only when named in `nema.conf`. No file-manager actions of another desktop are shipped.
+- `Super+Shift+E` opens the file manager as administrator; entries in the classic menu; `NEMA_ADMIN`,
+  `NEMA_EDITOR` in `nema.conf`; Arabic translations; a section in `nema-doctor`.
+- `nema-open editor` (documented before, but missing).
+- `tests/test_admin.py`: 45 tests.
+- Packaging: `polkit` is now a dependency; version 1.5.0.
+- Documentation: the light theme exists since 1.4.0 (README said otherwise); `nema-settings` is its own
+  project (README, ROADMAP).
+
+## 1.4.0
+
+New (each part is its own small component and can be switched off in nema.conf):
+- **Power menu** (`nema-power-dialog`, GTK): lock, log out, suspend, restart, shut down, with icons,
+  keys L O S R P, Esc, and a confirmation for log out / restart / shut down. `nema-power menu`
+  uses it (xmessage remains only as a fallback).
+- **Idle lock and blank** (`nema-idle`): `~/.config/nema/idle.conf` with `lock_seconds` (default 600,
+  0 = off) and `blank_seconds`; re-read live. Uses libXss, no extra daemon.
+- **On-screen indicator** (`nema-osd`) for volume and brightness. `nema-volume` now supports
+  PipeWire (`wpctl`), PulseAudio and ALSA, and a microphone mute key.
+- **Brightness keys** (`nema-brightness`: brightnessctl or /sys/class/backlight, never below 1%).
+- **Media keys** (`nema-media`: playerctl or plain MPRIS) and default shortcuts for all XF86 keys.
+- **Battery notifications** (`nema-battery`): low (20%), critical (8%) and full; thresholds in
+  `~/.config/nema/battery.conf`.
+- **Window snapping** (`nema-snap`): Super+Left/Right halves, Super+Up maximize, Super+Down
+  restore/minimize, Super+Alt+arrows and Super+Shift+arrows quarters, Super+Ctrl+Left/Right to
+  another monitor, Super+C centre.
+- **Light and dark look** (`nema-theme light|dark|toggle`, Super+Shift+T): IceWM theme `NemaLight`,
+  GTK `prefer-dark` setting, the panel theme, and the dialogs. IceWM restarts, windows stay.
+- **Arabic**: Nema's own dialogs and notifications are translated (`data/i18n/ar.tsv`, `nema-t`),
+  right-to-left aware. Language: `LANG`, or `NEMA_LANG=ar` in `nema.conf`.
+- **`nema-doctor --fix`** (`nema-fix`): restores missing config files, adds new default shortcuts to
+  your keys file, replaces a stale private theme copy (kept as `.bak`), repairs a theme setting that
+  points nowhere. It also runs quietly after an upgrade.
+- `tools/gen-titlebar-glyphs.py` now generates both the dark and the light button images.
+
+## 1.3.2
+
+- **Window title bar buttons fixed.** IceWM reads each button image as two frames stacked
+  vertically (normal on top, pressed below, so 28x56). The old images were single transparent
+  frames: the lower half showed black and Maximize/Minimize ignored most clicks. New images carry both
+  frames, fully opaque, with anti-aliased glyphs, red hover for Close and a teal "N" menu tile.
+  Title bar height 26 -> 28. Verified on real IceWM 3.4.5: all three buttons work and render.
+- Window borders 3 -> 5 px with 24 px corner handles, so windows can be resized with the mouse.
+- `tools/gen-titlebar-glyphs.py` regenerates the images (keep SIZE = TitleBarHeight).
+
+## 1.3.1
+
+- **The login screen offers only Nema Desktop.** The icewm package ships its own session file
+  (`icewm-session.desktop`), so LightDM, SDDM and GDM listed a plain IceWM session next to Nema.
+  New `nema-hide-wm-sessions` marks the IceWM session files `Hidden=true` / `NoDisplay=true`
+  (nothing is deleted, `--restore` undoes it exactly), and two pacman hooks run it after
+  `icewm` or `nema-desktop` is installed or upgraded, and undo it when Nema is removed.
+  Checked against the real liblightdm session list. `nema-doctor` warns when IceWM is still visible.
+- `tests/test_sessions.py`: 9 tests for the above (`make test` now runs 26).
 
 ## 1.3.0
 
@@ -32,14 +119,14 @@
   `--list`, `--status`, and a status file shown by `nema-doctor`.
 - The startup script is a few lines. The built-in parts (authentication agent, notifications,
   compositor, desktop icons, network applet, volume icon, default wallpaper) are components too.
-- The built-in taskbar is switched off when a component provides the taskbar (not by name).
+- IceWM's taskbar is switched off when a component provides the taskbar (not by name).
 - `NEMA_DISABLE` replaces the individual `NEMA_*` switches (the old ones still work).
 - 17 unit tests for the component manager (`make test`).
 
 ## 1.2.0
 
 - **Works with the other Nema projects automatically.** nema-panel is started as soon as it
-  is installed (the built-in taskbar is switched off through `prefoverride`; dunst and volumeicon
+  is installed (IceWM's taskbar is switched off through `prefoverride`; dunst and volumeicon
   are skipped because the panel replaces them). nema-wallpaper restores the wallpaper at
   login. Nema Start is now its own package (`nema-start`), no longer bundled here.
 - New **`nema-autostart`**: XDG autostart support for the session, with Nema's own
@@ -48,7 +135,7 @@
   `Super+Space` no longer opens Nema Start (use `Alt+F1` or `Ctrl+Esc`).
 - **Fixed the default keyboard layouts**: `us,ara`. The old `us,ar` made `setxkbmap` fail,
   so the Arabic layout was never enabled.
-- New **`nema-open`**: Files and Terminal buttons prefer nema-files, then the system default; the desktop
+- New **`nema-open`**: Files and Terminal buttons prefer nema-files, then Nemo; the desktop
   menu got **Change Wallpaper...**.
 - `nema-session --logout` (the panel's session button calls it).
 - `nema-doctor` knows the new components; removed the stray screenshot files from the repository.
@@ -61,7 +148,7 @@
 - It opens from the new **Nema** button (the first button of the taskbar), `Alt+F1`,
   `Ctrl+Esc` and `Super+Space`. It stays in memory, hidden, so that it opens
   instantly; `NEMA_START_RESIDENT=0` makes it start on demand.
-- The built-in Start button is off by default; the classic menu moves to `Ctrl+Alt+Esc`.
+- IceWM's own Start button is off by default; the classic menu moves to `Ctrl+Alt+Esc`.
   The Show Desktop and window-list buttons are replaced by `Super+D` and the taskbar.
 - `nema-doctor` checks Nema Start and its Python/GTK requirements.
 - New dependencies: `python`, `python-gobject`, `gtk3`, `librsvg`.
@@ -71,17 +158,17 @@
 First release.
 
 - Own session launcher `nema-session`, with its own configuration in `~/.config/nema`
-  created at the first login for any account.
+  (no `~/.icewm`), created at the first login for any account.
 - Settings are never overwritten on upgrade; changed defaults are saved as `*.nema-new`.
-- Nema theme: flat dark blue with a teal accent, own title bar button images,
+- Nema IceWM theme: flat dark blue with a teal accent, own title bar button images,
   Nema wordmark on the Start button, and a default wallpaper.
 - Styled notifications (dunst) and a conservative compositor setup (picom).
-- Start menu reduced to Nema's own entries plus the built-in Logout submenu.
+- Start menu reduced to Nema's own entries plus IceWM's Logout submenu.
 - Keyboard shortcuts for applications, lock, power dialog, screenshots and volume.
 - Tools: `nema-doctor`, `nema-reset`, `nema-power`, `nema-screenshot`, `nema-volume`.
 - Polkit authentication agent started with the session.
 - English/Arabic keyboard layouts with `Alt+Shift` by default (configurable).
 - Startup log in `~/.cache/nema/`; components that are not installed are skipped and logged.
-- Only valid preference and theme keys are used (the first prototype contained
-  keys that the window manager ignores, and a taskbar colour with an invalid value).
+- Only IceWM 3.x preference and theme keys are used (the first prototype contained
+  keys that IceWM 3.x ignores, and a taskbar colour with an invalid value).
 - The Nema icon is installed to `/usr/share/pixmaps` and the icon theme.

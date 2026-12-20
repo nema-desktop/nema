@@ -1,4 +1,4 @@
-# Nema Desktop 1.3.0
+# Nema Desktop 1.6.0
 
 Nema Desktop is a lightweight X11 desktop for Helwan Linux. This repository is the
 **session and the glue**: it starts the components, wires them together and ships the
@@ -6,19 +6,13 @@ theme. The components are separate projects that work with each other:
 
 | Project | Role |
 | --- | --- |
-| **nema** (this one) | session `nema-session`, window manager configuration and theme, helper tools |
+| **nema** (this one) | session `nema-session`, IceWM configuration and theme, helper tools |
 | **nema-panel** | taskbar, tray, notifications, volume, keyboard layout, clock |
 | **nema-start** | application menu |
 | **nema-wallpaper** | wallpaper manager |
-| **nema-files** | file manager |
-| Window manager | windows, workspaces and title bars (installed automatically as a dependency) |
-| `nema-desktop-icons` | desktop icons and the desktop right-click menu (part of this package) |
-| `nema-settings` | the Settings app (part of this package) |
-| `nema-snap` | window snapping: Super+arrows and dragging to a screen edge (part of this package) |
-| `nema-polkit-agent` | the password prompt for administrative tasks (part of this package) |
-
-Nema does not depend on any other desktop environment: nothing from Cinnamon, GNOME, KDE or
-Xfce is needed to run it.
+| **nema-files** | file manager and desktop icons (`nema-files --desktop`) |
+| **nema-settings** | settings application (its own project, installed separately) |
+| IceWM | window manager (the only thing under the hood) |
 
 ## How the pieces work together
 
@@ -26,7 +20,7 @@ The session knows **no component by name**. Every part of the desktop is a *comp
 standard XDG autostart file shipped by that part's own package. At login `nema-autostart`
 starts the installed components in order, keeps the ones that ask for it running, and
 lets only one component provide each capability (so the Nema panel replaces the fallback
-notification daemon and volume icon by itself, and the built-in taskbar is switched off when a
+notification daemon and volume icon by itself, and IceWM's taskbar is switched off when a
 component provides the taskbar).
 
 **To add a part to the desktop** (file manager, settings manager, anything), its package
@@ -39,9 +33,9 @@ nema-autostart --status     what is running (nema-doctor shows it too)
 ```
 
 Components that exist today: nema-panel, nema-start, nema-wallpaper (and its first-login
-default), the authentication agent, the compositor, the desktop icons, the network applet,
+default), the authentication agent, the compositor, the desktop icons (Nema Files), the network applet,
 and the fallbacks dunst and volumeicon. The right-click **Change Desktop Wallpaper** comes from
-the nema-wallpaper package. The Files buttons prefer nema-files when it is installed.
+the nema-wallpaper package. The Files buttons always open Nema Files; no other file manager is ever called.
 
 To switch parts off: `NEMA_DISABLE="nema-panel notifications"` in `~/.config/nema/nema.conf`.
 
@@ -65,31 +59,50 @@ next login. Run `nema-doctor` at any time to check everything.
 | `Ctrl+Alt+L`, `Super+L` | lock the screen |
 | `Ctrl+Alt+Delete` | power dialog |
 | `Print`, `Shift+Print`, `Alt+Print` | screenshot: screen, area, window |
-| Volume keys | volume with a notification |
+| Volume, mute, microphone, brightness keys | change it and show the on-screen indicator |
+| Media keys | play/pause, next, previous, stop |
+| `Super+Left/Right` | snap the window to the left / right half |
+| `Super+Up`, `Super+Down` | maximize; restore (or minimize) |
+| `Super+Alt+Left/Right`, `Super+Shift+Left/Right` | top / bottom quarters |
+| `Super+Ctrl+Left/Right`, `Super+C` | move to another monitor; centre |
+| `Super+Shift+T` | switch light / dark look |
+| `Super+Shift+E` | file manager as administrator |
+| `Ctrl+Shift+Esc` | task manager |
 | `Super+D` | show the desktop |
-| `Super+Left` / `Super+Right` | snap the window to the left / right half |
-| `Super+Up` / `Super+Down` | maximize / restore the old size (a second `Super+Down` minimizes) |
-| `Super+Shift+Up` / `Down` | top / bottom half |
-| `Super+Ctrl+Left` / `Right` (add `Shift` for the bottom) | the four quarters |
-| `Super+Alt+Left` / `Up` / `Right` | left / middle / right third |
-| `Super+C` | centre the window |
-| `Super+Shift+Left` / `Right` | move the window to the previous / next screen |
-| `Ctrl+Alt+Esc` | classic menu |
+| `Ctrl+Alt+Esc` | classic IceWM menu |
 
-Shortcuts live in `~/.config/nema/wm/keys`.
+Shortcuts live in `~/.config/nema/icewm/keys`.
 
-**Dragging:** drop a window on the left or right edge of the screen to give it that half, on a
-corner to give it a quarter, on the top edge to maximize it. `Super+Down` brings back the size it
-had before.
+## Drag to snap
 
-## Settings
+Drag a window by its title bar to the edge of the screen and a translucent rectangle shows where it will go;
+let go of the button to place it. Left or right edge: that half. Top edge: maximize. A corner: that quarter.
+It uses `nema-snap`, so the result is the same as with `Super` and the arrows, and it respects several monitors
+(only the outer edges of the whole screen count). Resizing, selecting text, dragging files, panels and the
+desktop are ignored. The preview needs the compositor (picom, started by Nema); without it the snap still
+works. Switch off with `NEMA_DISABLE=edge-snap`.
 
-`nema-settings` (Settings in the menu) changes real settings and applies them at once, without
-logging out: window focus, snapping, Alt+Tab, the number of workspaces; the taskbar position,
-auto-hide and clock; the wallpaper and the desktop icons; keyboard layouts and the switch key;
-screen resolution (with a 15-second "keep these settings?" safety), brightness; sound; Wi-Fi
-(through NetworkManager); the parts that start with the session; and a list of all shortcuts.
-The search box finds a page by what you look for ("wifi", "volume", "resolution").
+## Administrator access
+
+Nema asks polkit (`pkexec`) for administrator rights; the password window is the polkit one, and it
+shows you the exact command before you agree. Where to find it:
+
+- **Nema Start**: right-click an application, **Run as administrator**; also the entries
+  *Files (Administrator)* and *Terminal (Administrator)* (type "admin" or "root" in the search).
+- **Nema Files**: right-click a folder, **Open as Administrator**; right-click the empty space,
+  **Open This Folder as Administrator**; right-click a file, **Edit as Administrator**. (These are
+  three `.action` files in `/usr/share/nema-files/actions`; Nema Files also has its own
+  *File > Open as Administrator*.)
+- **Keyboard**: `Super+Shift+E` opens the file manager as administrator.
+- **Terminal** (set `NEMA_EDITOR` in `nema.conf` first for `edit`/`open` on files): `nema-admin edit /etc/fstab`, `nema-admin open /etc`, `nema-admin app my-app.desktop`,
+  `nema-admin run some-graphical-program`.
+
+What it does for your safety: the program receives only `DISPLAY`, `XAUTHORITY` and the language
+variables (never `PATH` or `LD_PRELOAD`); it gets its own D-Bus session; programs are resolved to
+absolute paths first; file names cannot turn into options; every run is logged in
+`~/.cache/nema/admin.log`. If no password window can appear, `nema-admin` says so at once instead of
+waiting forever (it starts the Nema agent when none runs). `NEMA_ADMIN=0` in `nema.conf` switches it all
+off; `nema-admin check` and `nema-doctor` show whether it can work.
 
 ## Keyboard layouts
 
@@ -103,7 +116,7 @@ panel shows the current layout, and you can click, scroll or right-click it. Set
 | File in `~/.config/nema/` | Purpose |
 | --- | --- |
 | `nema.conf` | which components start, layouts, screenshot folder |
-| `wm/preferences`, `keys`, `menu`, `toolbar` | window and menu behaviour |
+| `icewm/preferences`, `keys`, `menu`, `toolbar` | IceWM behaviour |
 | `dunstrc`, `picom.conf` | notifications (without the panel), compositor |
 | `autostart.d/` | your own executable scripts, run at every login |
 
@@ -122,15 +135,28 @@ yours as `<name>.nema-new`. `nema-reset` backs up and restores the defaults. Log
 | `nema-open` | opens the preferred `files`, `terminal` or `wallpaper` program |
 | `nema-autostart` | starts the XDG autostart applications (`--list` shows the decisions) |
 | `nema-power` | lock, logout, suspend, reboot, poweroff |
-| `nema-screenshot`, `nema-volume` | screenshots, volume keys |
+| `nema-hide-wm-sessions` | keeps the plain IceWM session off the login screen (run by a pacman hook; `--status`, `--restore`) |
+| `nema-screenshot`, `nema-volume` | screenshots, volume keys (PipeWire, PulseAudio or ALSA) |
+| `nema-power-dialog` | the power menu window (used by `nema-power menu`) |
+| `nema-idle` | locks / blanks the screen when idle (`~/.config/nema/idle.conf`: `lock_seconds`, `blank_seconds`) |
+| `nema-osd`, `nema-brightness`, `nema-media` | indicator, brightness keys, media keys |
+| `nema-battery` | low / critical / full battery notifications (`battery.conf`: `low`, `critical`) |
+| `nema-snap` | window snapping (halves, quarters, maximize, restore, other monitor) |
+| `nema-theme` | `light`, `dark`, `toggle`, `status`: the look of IceWM, GTK apps, panel and dialogs |
+| `nema-fix`, `nema-doctor --fix` | safe repair of the user setup |
+| `nema-t` | prints a translated Nema string (Arabic: `NEMA_LANG=ar`) |
+| `nema-taskmgr` | task manager: CPU and memory per process, search, end task / force quit |
+| `nema-edge-snap` | drag a window to a screen edge to snap it (component, runs by itself) |
+| `nema-admin` | `files`, `terminal`, `edit`, `open`, `app`, `run`, `check`: open things as administrator |
 
 ## What has been tested
 
-All of this was run together, as a normal user, in a real session on a virtual X
+All of this was run together, as a normal user, in a real IceWM 3.4.5 session on a virtual X
 server, with the real nema-panel, nema-start and nema-wallpaper built from their sources, a
-real PulseAudio server (two outputs, two microphones) and the real desktop icons:
+real PulseAudio server (two outputs, two microphones) and a real desktop-icons component
+(at that time not yet Nema Files; the change to Nema Files was tested separately, see 1.5.1):
 
-- A fresh login starts the panel by itself, hides the built-in taskbar, skips dunst, and the
+- A fresh login starts the panel by itself, hides IceWM's taskbar, skips dunst, and the
   panel owns the notification service; Nema Start is kept in memory and restarted by the
   session when it dies. A component added with nothing but a `.desktop` file starts by itself.
 - **Sound** (panel popup): volume slider, output device list, microphone slider and mute,
@@ -139,17 +165,20 @@ real PulseAudio server (two outputs, two microphones) and the real desktop icons
   unmute of output and microphone).
 - **Keyboard layout**: the indicator follows layout changes made by any program (which is
   what the XKB shortcut does), click, mouse wheel and the right-click list switch, and
-  `Super+Space` switches through the window manager and `nema-kbd`.
+  `Super+Space` switches through IceWM and `nema-kbd`.
 - **Lock**: a real `i3lock` covers the screen. **Log out**: the real session ends.
   **Suspend, restart, shut down**: the exact `systemctl suspend|reboot|poweroff` call is
   made (recorded by stand-in commands, because the test machine cannot really power off);
   Cancel does nothing; when permission is denied, a dialog explains why.
 - Right-click on the desktop shows **Change Desktop Wallpaper** and it opens nema-wallpaper.
-- Shell scripts pass `shellcheck`; every key in the preferences and theme was checked against the window manager.
+- Shell scripts pass `shellcheck`; every IceWM key in the preferences and theme exists in IceWM 3.4.5.
 
 **Not yet verified; please test on a real Helwan installation (a virtual machine is fine):**
 
 - login through the display manager, and a second login after logging out;
+- **administrator access with the real polkit password window** (tests use a recording stand-in
+  for `pkexec`, so they prove what is asked of polkit, not the dialog), and the real Nema Files (its right-click entries were
+  tried on a virtual X server only);
 - the real effect of suspend (and waking up), restart and shut down;
 - the `Alt+Shift` shortcut itself: the test X server could not be driven with synthetic
   Alt+Shift key presses, so only the layout changes it causes were tested;
@@ -159,9 +188,10 @@ real PulseAudio server (two outputs, two microphones) and the real desktop icons
 
 ## Limitations
 
-- X11 only. Window management is built in.
+- X11 only. Window management is IceWM's.
 - Nema Start in memory uses about 100 MB RSS (about 25 MB private, the rest shared GTK
   libraries); set `NEMA_START_RESIDENT=0` to start it on demand.
-- The light theme does not exist yet.
+- Window management is IceWM's: no transparent drag-to-edge preview.
+- Applications that need a terminal cannot be started by `nema-admin app`; use `nema-admin terminal`.
 
 See `ROADMAP.md`.
