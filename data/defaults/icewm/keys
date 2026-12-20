@@ -12,6 +12,8 @@ key "Super+Shift+space" nema-kbd prev
 # Applications
 key "Ctrl+Alt+t"       nema-open terminal
 key "Super+e"          nema-open files
+key "Super+Shift+e"    nema-admin files
+key "Ctrl+Shift+Escape" nema-taskmgr
 
 # Session
 key "Ctrl+Alt+l"       nema-power lock
@@ -28,3 +30,35 @@ key "Alt+Print"        nema-screenshot window
 key "XF86AudioRaiseVolume" nema-volume up
 key "XF86AudioLowerVolume" nema-volume down
 key "XF86AudioMute"        nema-volume mute
+key "XF86AudioMicMute"     nema-volume mic-mute
+
+# Brightness
+key "XF86MonBrightnessUp"   nema-brightness up
+key "XF86MonBrightnessDown" nema-brightness down
+
+# Media keys (active player)
+key "XF86AudioPlay"    nema-media play-pause
+key "XF86AudioPause"   nema-media pause
+key "XF86AudioStop"    nema-media stop
+key "XF86AudioNext"    nema-media next
+key "XF86AudioPrev"    nema-media prev
+
+# Power
+key "XF86Sleep"        nema-power suspend
+key "XF86PowerOff"     nema-power menu
+
+# Window snapping (like Windows): halves, quarters, maximize, restore/minimize, other monitor
+key "Super+Left"       nema-snap left
+key "Super+Right"      nema-snap right
+key "Super+Up"         nema-snap maximize
+key "Super+Down"       nema-snap restore
+key "Super+Alt+Left"   nema-snap topleft
+key "Super+Alt+Right"  nema-snap topright
+key "Super+Shift+Left" nema-snap bottomleft
+key "Super+Shift+Right" nema-snap bottomright
+key "Super+Ctrl+Left"  nema-snap prev-monitor
+key "Super+Ctrl+Right" nema-snap next-monitor
+key "Super+c"          nema-snap center
+
+# Look
+key "Super+Shift+t"    nema-theme toggle

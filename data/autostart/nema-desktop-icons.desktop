@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Desktop icons
-Exec=nema-desktop-icons
-TryExec=nema-desktop-icons
+Name=Desktop icons (Nema Files)
+Exec=nema-files --desktop
+TryExec=nema-files
 OnlyShowIn=Nema;
 NoDisplay=true
 X-Nema-Provides=desktop-icons

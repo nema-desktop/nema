@@ -16,6 +16,9 @@ menu "Helwan Tools" applications-system {
     prog "Helwan Compress" package-x-generic hel-compress
 }
 menu "Nema" preferences-desktop {
+    prog "Files as Administrator" dialog-password nema-admin files
+    prog "Terminal as Administrator" dialog-password nema-admin terminal
+    separator
     prog "Take Screenshot" camera-photo nema-screenshot full
     prog "System Check" system-run nema-doctor --gui
     separator

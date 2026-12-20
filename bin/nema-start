@@ -13,6 +13,7 @@ import json
 import operator
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -110,6 +111,7 @@ TEXT = {  # key: (English, Arabic)
     "copy": ("Press Enter to copy the result", "اضغط Enter لنسخ النتيجة"),
     "add_fav": ("Add to favorites", "إضافة إلى المفضلة"),
     "del_fav": ("Remove from favorites", "إزالة من المفضلة"),
+    "admin": ("Run as administrator", "تشغيل كمسؤول"),
     "lock": ("Lock", "قفل الشاشة"),
     "logout": ("Log out", "تسجيل الخروج"),
     "suspend": ("Suspend", "سكون"),
@@ -189,7 +191,7 @@ CATEGORIES = [  # first match wins, so "Settings" comes before "System"
     ("System", {"System", "Monitor", "PackageManager"}),
     ("Utilities", {"Utility", "Accessories"}),
 ]
-DEFAULT_FAVORITES = ["hel-terminal", "nema-files", "nema-settings", "hel-compress", "hpi", "firefox",
+DEFAULT_FAVORITES = ["hel-terminal", "nema-files", "hel-compress", "hpi", "firefox",
                      "chromium", "org.mozilla.firefox", "code"]
 
 
@@ -617,6 +619,16 @@ class StartWindow(Gtk.ApplicationWindow):
         save_state(self.state)
         self.hide_menu()
 
+    def _launch_admin(self, entry):
+        """Run the application with administrator rights (polkit asks for the password)."""
+        self.hide_menu()
+        try:
+            subprocess.Popen(["nema-admin", "app", entry.app.get_filename()], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            self._notify("Nema Start", str(exc))
+
     def _activate(self, row):
         if row is None:
             return
@@ -663,6 +675,10 @@ class StartWindow(Gtk.ApplicationWindow):
         item = Gtk.MenuItem(label=tr("del_fav" if is_fav else "add_fav"))
         item.connect("activate", lambda *_: self.toggle_favorite(row.entry))
         menu.append(item)
+        if shutil.which("nema-admin") and getattr(row.entry.app, "get_filename", lambda: None)():
+            admin = Gtk.MenuItem(label=tr("admin"))
+            admin.connect("activate", lambda *_: self._launch_admin(row.entry))
+            menu.append(admin)
         menu.show_all()
         self.menu_open = True
         self._release_pointer()      # the context menu needs the pointer for itself
@@ -712,7 +728,7 @@ class StartWindow(Gtk.ApplicationWindow):
         return False
 
     def _grab_pointer(self):
-        """Catch clicks outside the window (the window manager does not move focus on a desktop click)."""
+        """Catch clicks outside the window (IceWM does not move focus on a desktop click)."""
         gdk_window = self.get_window()
         if gdk_window is None or not self.get_visible():
             return False

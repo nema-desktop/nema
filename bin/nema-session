@@ -1,12 +1,12 @@
 #!/bin/sh
 # nema-session: Nema Desktop session launcher.
 #
-# Keeps all Nema settings in ~/.config/nema, prepares the environment, then
-# starts the window manager using that private configuration.
+# Keeps all Nema settings in ~/.config/nema (it never touches ~/.icewm),
+# prepares the environment, then starts IceWM using that private configuration.
 
 set -u
 
-NEMA_VERSION="1.3.0"
+NEMA_VERSION="1.4.0"
 NEMA_SHARE="${NEMA_SHARE:-/usr/share/nema-desktop}"
 NEMA_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/nema"
 NEMA_CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/nema"
@@ -34,21 +34,21 @@ install_default() {
 }
 
 prepare_config() {
-    # The settings folder of older versions is moved to its new name.
-    if [ -d "$NEMA_CONF/icewm" ] && [ ! -e "$NEMA_CONF/wm" ]; then
-        mv "$NEMA_CONF/icewm" "$NEMA_CONF/wm"
-    fi
-    mkdir -p "$NEMA_CONF/wm" "$NEMA_CONF/autostart.d" "$NEMA_CACHE" || return 1
+    mkdir -p "$NEMA_CONF/icewm" "$NEMA_CONF/autostart.d" "$NEMA_CACHE" || return 1
     OLD_VERSION="$(cat "$NEMA_CONF/version" 2>/dev/null || true)"
 
-    for f in "$NEMA_SHARE"/defaults/wm/*; do
-        [ -f "$f" ] && install_default "$f" "$NEMA_CONF/wm/${f##*/}"
+    for f in "$NEMA_SHARE"/defaults/icewm/*; do
+        [ -f "$f" ] && install_default "$f" "$NEMA_CONF/icewm/${f##*/}"
     done
     for name in nema.conf dunstrc picom.conf; do
         [ -f "$NEMA_SHARE/defaults/$name" ] && install_default "$NEMA_SHARE/defaults/$name" "$NEMA_CONF/$name"
     done
 
-    chmod 0755 "$NEMA_CONF/wm/startup" 2>/dev/null
+    chmod 0755 "$NEMA_CONF/icewm/startup" 2>/dev/null
+    # After an upgrade: add the new default shortcuts to the user's keys file, drop a stale theme copy
+    if [ "$OLD_VERSION" != "$NEMA_VERSION" ] && command -v nema-fix >/dev/null 2>&1; then
+        NEMA_SHARE="$NEMA_SHARE" nema-fix --quiet || true
+    fi
     printf '%s\n' "$NEMA_VERSION" >"$NEMA_CONF/version"
 }
 
@@ -62,7 +62,7 @@ case "${1:-}" in
     *)            usage >&2; exit 2 ;;
 esac
 
-# Make sure a D-Bus session bus exists (needed by notifications and the Nema components).
+# Make sure a D-Bus session bus exists (needed by notifications, gsettings, Nema Files, ...).
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ] && [ -z "${NEMA_DBUS_WRAPPED:-}" ] \
    && [ ! -S "${XDG_RUNTIME_DIR:-/nonexistent}/bus" ] && command -v dbus-run-session >/dev/null 2>&1; then
     NEMA_DBUS_WRAPPED=1
@@ -86,23 +86,23 @@ NEMA_KBD_OPTIONS=""
 . "$NEMA_SHARE/nema-env.sh" 2>/dev/null && nema_load_config "$NEMA_CONF"
 
 export NEMA_CONF NEMA_CACHE NEMA_SHARE
-export ICEWM_PRIVCFG="$NEMA_CONF/wm"
-export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-Nema}"
+export ICEWM_PRIVCFG="$NEMA_CONF/icewm"
+export XDG_CURRENT_DESKTOP="${XDG_CURRENT_DESKTOP:-Nema:IceWM}"
 export XDG_SESSION_DESKTOP="${XDG_SESSION_DESKTOP:-nema-desktop}"
 
-# A component that provides the taskbar (the Nema panel) replaces the built-in taskbar.
-# The window manager reads "prefoverride" after its preferences, so the taskbar is switched off
+# A component that provides the taskbar (the Nema panel) replaces IceWM's taskbar.
+# IceWM reads "prefoverride" after its preferences, so the taskbar is switched off
 # there, only while such a component is installed and not disabled.
-override="$NEMA_CONF/wm/prefoverride"
+override="$NEMA_CONF/icewm/prefoverride"
 marker="# written by nema-session"
 if command -v nema-autostart >/dev/null 2>&1 && nema-autostart --provides taskbar; then
     if [ ! -e "$override" ] || head -n 1 "$override" | grep -q "^$marker"; then
         printf '%s: a Nema component provides the taskbar\nShowTaskBar=0\n' "$marker" >"$override"
     fi
-    echo "taskbar: provided by a Nema component (built-in taskbar hidden)"
+    echo "taskbar: provided by a Nema component (IceWM taskbar hidden)"
 else
     if [ -e "$override" ] && head -n 1 "$override" | grep -q "^$marker"; then rm -f "$override"; fi
-    echo "taskbar: built-in"
+    echo "taskbar: IceWM's"
 fi
 
 # Basic X11 setup: solid background until the wallpaper loads, a normal cursor.
@@ -127,7 +127,7 @@ if command -v dbus-update-activation-environment >/dev/null 2>&1; then
 fi
 
 if ! command -v icewm-session >/dev/null 2>&1; then
-    echo "nema-session: the window manager was not found; reinstall the nema-desktop package"
+    echo "nema-session: icewm-session not found; is the icewm package installed?"
     exit 1
 fi
 

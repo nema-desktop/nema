@@ -62,7 +62,7 @@ QuickSwitch=1
 QuickSwitchVertical=1
 QuickSwitchToMinimized=1
 
-# Desktop background (Nemo draws the desktop; this covers sessions without it)
+# Desktop background (Nema Files draws the desktop icons; this covers sessions without it)
 DesktopBackgroundImage="/usr/share/backgrounds/nema/nema-default.png"
 DesktopBackgroundScaled=1
 DesktopBackgroundColor="#233448"
