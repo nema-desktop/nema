@@ -1,6 +1,6 @@
 # Maintainer: Helwan Linux
 pkgname=nema-desktop
-pkgver=1.6.0
+pkgver=1.7.0
 pkgrel=1
 pkgdesc="Nema Desktop: a lightweight, integrated X11 desktop for Helwan Linux"
 arch=('any')
@@ -22,6 +22,9 @@ depends=(
 )
 makedepends=('make')
 optdepends=(
+    'nema-session: clean logout that closes applications (the Start menu and the panel use it when installed)'
+    'nema-settings: the settings application'
+    'feh: first-login wallpaper when Nema Wallpaper is not installed'
     'nema-panel: the Nema taskbar, started automatically and replacing the IceWM taskbar'
     'nema-wallpaper: wallpaper manager, with "Change Wallpaper" in the desktop right-click menu'
     'xorg-xkbcomp: layout names for nema-kbd'

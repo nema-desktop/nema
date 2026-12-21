@@ -1,4 +1,4 @@
-# Nema Desktop 1.6.0
+# Nema Desktop 1.7.0
 
 Nema Desktop is a lightweight X11 desktop for Helwan Linux. This repository is the
 **session and the glue**: it starts the components, wires them together and ships the
@@ -6,7 +6,7 @@ theme. The components are separate projects that work with each other:
 
 | Project | Role |
 | --- | --- |
-| **nema** (this one) | session `nema-session`, IceWM configuration and theme, helper tools |
+| **nema** (this one) | session launcher `nema-launch`, IceWM configuration and theme, helper tools |
 | **nema-panel** | taskbar, tray, notifications, volume, keyboard layout, clock |
 | **nema-start** | application menu |
 | **nema-wallpaper** | wallpaper manager |
@@ -128,7 +128,7 @@ yours as `<name>.nema-new`. `nema-reset` backs up and restores the defaults. Log
 
 | Command | What it does |
 | --- | --- |
-| `nema-session` | starts the session (`--prepare`, `--logout`) |
+| `nema-launch` | starts the session (`--prepare`, `--logout`) |
 | `nema-doctor` | checks components, files and the last session log |
 | `nema-reset` | backs up and restores the default settings |
 | `nema-kbd` | `status`, `next`, `prev`, `set N`: keyboard layout |

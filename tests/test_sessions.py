@@ -7,7 +7,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 SCRIPT = os.path.join(ROOT, "bin", "nema-hide-wm-sessions")
 
 ICEWM = "[Desktop Entry]\nName=IceWM Session\nComment=Ice Window Manager\nExec=icewm-session\nTryExec=icewm-session\nType=Application\n"
-NEMA = "[Desktop Entry]\nName=Nema Desktop\nExec=nema-session\nType=Application\nDesktopNames=Nema;IceWM\n"
+NEMA = "[Desktop Entry]\nName=Nema Desktop\nExec=nema-launch\nType=Application\nDesktopNames=Nema;IceWM\n"
 OPENBOX = "[Desktop Entry]\nName=Openbox\nExec=openbox-session\nType=Application\n"
 
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.0
+
+- **The session launcher is now `nema-launch`** (was `nema-session`). The name `/usr/bin/nema-session` belongs to the
+  separate Nema Session package (logout, power, lock); both could not be installed together because they shipped the
+  same file. The login entry, `nema-reset`, `nema-doctor` and `nema-settings` use the new name.
+- The launcher carried version 1.4.0 while the package was 1.6.0, so the upgrade step (`nema-fix`, `*.nema-new`) never
+  ran. One version everywhere now, checked by `tests/test_release.py`.
+- Removed the last Cinnamon reference: the first-login wallpaper falls back to `feh`, not to Cinnamon's GSettings.
+- Tests of the snap geometry follow the current functions (`snap_rect`, `zone_for`).
+- Removed build leftovers (`__pycache__`, a stray screenshot).
+
 ## 1.6.0
 
 - **Drag to snap** (`nema-edge-snap`, a session component): drag a window by its title bar to a screen edge, a

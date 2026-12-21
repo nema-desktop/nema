@@ -478,7 +478,7 @@ class Shipped(unittest.TestCase):
             self.assertRegex(make, r"nema-t [^\n]*\b%s\b" % tool)
         pkg = open(os.path.join(ROOT, "PKGBUILD")).read()
         self.assertIn("'polkit'", pkg)
-        self.assertIn("pkgver=1.6.0", pkg)
+        self.assertIn("pkgver=1.7.0", pkg)
         self.assertTrue(os.access(TOOL, os.X_OK))
 
     def test_make_install_puts_everything_in_place(self):
