@@ -39,7 +39,7 @@ check() { # check <required|optional> <command> <purpose>
     fi
 }
 
-echo "Nema Desktop $(nema-session --version 2>/dev/null | sed 's/^Nema Desktop //')"
+echo "Nema Desktop $(nema-launch --version 2>/dev/null | sed 's/^Nema Desktop //')"
 echo
 echo "Core components"
 check required icewm-session "session and window manager"

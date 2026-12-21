@@ -1,4 +1,4 @@
-# Sourced by nema-session and the startup script: loads ~/.config/nema/nema.conf and
+# Sourced by nema-launch and the startup script: loads ~/.config/nema/nema.conf and
 # turns the older NEMA_* on/off switches into one list, NEMA_DISABLE.
 nema_load_config() {
     # shellcheck disable=SC1091

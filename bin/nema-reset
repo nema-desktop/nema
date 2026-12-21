@@ -18,7 +18,7 @@ if [ -d "$NEMA_CONF" ]; then
     echo "Backup saved to $backup"
 fi
 
-nema-session --prepare || exit 1
+nema-launch --prepare || exit 1
 echo "Defaults restored in $NEMA_CONF"
 
 # Reload the window manager if it is running in this session.
