@@ -9,6 +9,8 @@
   ran. One version everywhere now, checked by `tests/test_release.py`.
 - Removed the last Cinnamon reference: the first-login wallpaper falls back to `feh`, not to Cinnamon's GSettings.
 - Tests of the snap geometry follow the current functions (`snap_rect`, `zone_for`).
+- The desktop shows **This PC**, **Home** and **Recycle Bin** (was Home and Trash); Arabic names when the language is
+  Arabic. `NEMA_DESKTOP_SHOW="pc home trash"` chooses which ones.
 - Removed build leftovers (`__pycache__`, a stray screenshot).
 
 ## 1.6.0

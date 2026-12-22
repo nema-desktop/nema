@@ -465,12 +465,15 @@ class Shipped(unittest.TestCase):
         self.assertIn("nema-admin terminal", menu)
 
     def test_nema_start_has_the_context_menu_item(self):
-        src = open(os.path.join(BIN, "nema-start"), encoding="utf-8").read()
-        compile(src, "nema-start", "exec")
-        self.assertIn('"admin": ("Run as administrator", "تشغيل كمسؤول")', src)
-        self.assertIn('["nema-admin", "app", entry.app.get_filename()]', src)
+        pkg = os.path.join(ROOT, "..", "nema-start", "nema_start")
+        if not os.path.isdir(pkg):
+            self.skipTest("nema-start sources are not next to nema-core")
+        with open(os.path.join(pkg, "ui.py"), encoding="utf-8") as f:
+            src = f.read()
+        with open(os.path.join(pkg, "i18n.py"), encoding="utf-8") as f:
+            self.assertIn('"admin": ("Run as administrator", "تشغيل كمسؤول")', f.read())
+        self.assertIn('["nema-admin", "app", filename]', src)
         self.assertIn('shutil.which("nema-admin")', src)
-        self.assertRegex(src, r"(?m)^import shutil$")
 
     def test_packaging(self):
         make = open(os.path.join(ROOT, "Makefile")).read()

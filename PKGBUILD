@@ -1,7 +1,7 @@
 # Maintainer: Helwan Linux
 pkgname=nema-desktop
 pkgver=1.7.0
-pkgrel=1
+pkgrel=2
 pkgdesc="Nema Desktop: a lightweight, integrated X11 desktop for Helwan Linux"
 arch=('any')
 url="https://github.com/helwan-linux"
@@ -17,6 +17,10 @@ depends=(
     # Tools used by the Nema scripts
     'libnotify' 'scrot' 'i3lock' 'libpulse'
     'xorg-setxkbmap' 'xorg-xsetroot' 'xorg-xset' 'xorg-xprop' 'xorg-xrandr' 'xdotool'
+    # Portals (Flatpak file dialogs), secrets, user folders
+    'xdg-desktop-portal' 'xdg-desktop-portal-gtk' 'gnome-keyring' 'xdg-user-dirs'
+    # Super key, network editor
+    'xcape' 'nm-connection-editor'
     # Fonts
     'ttf-dejavu'
 )
@@ -35,6 +39,10 @@ optdepends=(
     'alsa-utils: volume keys on systems without PulseAudio or PipeWire'
     'xclip: copy screenshots to the clipboard'
     'blueman: Bluetooth tray icon'
+    'power-profiles-daemon: nema-power profile'
+    'orca: screen reader'
+    'onboard: on-screen keyboard'
+    'fcitx5: input methods'
 )
 install=nema-desktop.install
 

@@ -6,7 +6,7 @@ DESTDIR ?=
 BINS     = nema-launch nema-power nema-volume nema-screenshot nema-reset nema-doctor nema-kbd nema-open nema-autostart \
            nema-polkit-agent nema-notifyd nema-picom nema-wallpaper-default nema-hide-wm-sessions \
            nema-power-dialog nema-idle nema-osd nema-brightness nema-media nema-battery nema-snap \
-           nema-theme nema-fix nema-t nema-admin nema-edge-snap nema-taskmgr
+           nema-theme nema-fix nema-t nema-admin nema-edge-snap nema-taskmgr nema-lock nema-clipboard nema-welcome nema-control
 SHARE    = $(DESTDIR)$(PREFIX)/share
 DEFAULTS = $(SHARE)/nema-desktop/defaults
 
@@ -24,6 +24,9 @@ install:
 	# Administrator access: Start menu entries and the right-click actions of Nema Files
 	install -d $(SHARE)/applications
 	install -m644 data/applications/*.desktop $(SHARE)/applications/
+	install -Dm644 data/greeter/50-nema.conf $(DESTDIR)/etc/lightdm/lightdm-gtk-greeter.conf.d/50-nema.conf
+	install -m644 data/applications/nema-mimeapps.list $(SHARE)/applications/
+	install -Dm644 data/portals/nema-portals.conf $(SHARE)/xdg-desktop-portal/nema-portals.conf
 	install -d $(SHARE)/nema-files/actions
 	install -m644 data/nema-files-actions/*.action $(SHARE)/nema-files/actions/
 	# Components that Nema ships (fallbacks; other packages ship their own in /etc/xdg/autostart)

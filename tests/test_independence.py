@@ -41,6 +41,13 @@ class Independence(unittest.TestCase):
                 continue
             self.assertIsNone(pattern.search(text), "%s names another desktop's file manager" % path)
 
+    def test_start_favorites_name_no_other_desktop(self):
+        path = os.path.join(ROOT, "..", "nema-start", "nema_start", "core.py")
+        if not os.path.exists(path):
+            self.skipTest("nema-start sources are not next to nema-core")
+        with open(path, encoding="utf-8") as f:
+            self.assertNotRegex(f.read(), r"\b(nemo|thunar|pcmanfm|dolphin|nautilus|caja)\b")
+
     def test_packaging_needs_nema_files_and_no_nemo(self):
         with open(os.path.join(ROOT, "PKGBUILD")) as f:
             pkg = f.read()

@@ -208,9 +208,9 @@ class Idle(Env):
 
     def test_conf_parsing(self):
         p = os.path.join(self.tmp, "idle.conf")
-        self.assertEqual(self.idle.read_conf(p), {"lock_seconds": 600, "blank_seconds": 0})
+        self.assertEqual(self.idle.read_conf(p), {"lock_seconds": 600, "blank_seconds": 0, "battery_lock_seconds": 0})
         open(p, "w").write("# c\nlock_seconds = 120\nblank_seconds=\"30\"\nbogus=1\n")
-        self.assertEqual(self.idle.read_conf(p), {"lock_seconds": 120, "blank_seconds": 30})
+        self.assertEqual(self.idle.read_conf(p), {"lock_seconds": 120, "blank_seconds": 30, "battery_lock_seconds": 0})
         open(p, "w").write("lock_seconds=abc\n")
         self.assertEqual(self.idle.read_conf(p)["lock_seconds"], 600)
         open(p, "w").write("lock_seconds=0\n")
@@ -260,7 +260,7 @@ class ThemeFiles(unittest.TestCase):
 class Keys(unittest.TestCase):
     def test_no_duplicate_shortcuts_and_commands_exist(self):
         seen = {}
-        bins = set(os.listdir(BIN)) | {"icewm"}
+        bins = set(os.listdir(BIN)) | {"icewm", "nema-start"}  # nema-start: its own package
         for line in open(os.path.join(DATA, "defaults", "icewm", "keys")):
             m = re.match(r'\s*key\s+"([^"]+)"\s+(\S+)', line)
             if not m:
