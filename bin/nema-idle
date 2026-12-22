@@ -15,7 +15,7 @@ import subprocess
 import sys
 import time
 
-DEFAULTS = {"lock_seconds": 600, "blank_seconds": 0}
+DEFAULTS = {"lock_seconds": 600, "blank_seconds": 0, "battery_lock_seconds": 0}
 
 
 def conf_path():
@@ -78,6 +78,42 @@ def run(cmd):
         print("nema-idle: cannot run %r: %s" % (cmd, e), file=sys.stderr)
 
 
+def output(argv):
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=3).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def inhibited(out=output):
+    """A video is playing: an application asked not to lock, or the active window is full screen."""
+    reply = out(["gdbus", "call", "--session", "--dest", "org.freedesktop.ScreenSaver",
+                 "--object-path", "/org/freedesktop/ScreenSaver",
+                 "--method", "org.freedesktop.ScreenSaver.HasInhibit"])
+    if reply.startswith("(true"):
+        return True
+    words = out(["xprop", "-root", "_NET_ACTIVE_WINDOW"]).split()
+    if not words or not words[-1].startswith("0x") or int(words[-1], 16) == 0:
+        return False
+    return "_NET_WM_STATE_FULLSCREEN" in out(["xprop", "-id", words[-1], "_NET_WM_STATE"])
+
+
+def on_battery(root="/sys/class/power_supply"):
+    try:
+        names = os.listdir(root)
+    except OSError:
+        return False
+    for name in names:
+        if name.startswith("BAT"):
+            try:
+                with open(os.path.join(root, name, "status")) as f:
+                    if f.read().strip() == "Discharging":
+                        return True
+            except OSError:
+                pass
+    return False
+
+
 def main():
     if "--help" in sys.argv:
         print(__doc__)
@@ -87,9 +123,16 @@ def main():
     interval = float(os.environ.get("NEMA_IDLE_INTERVAL", "5"))
     xss = Xss()
     locked = blanked = False
+    held = float("-inf")  # last time something asked us to wait
     while True:
         cfg = read_conf()
+        if cfg["battery_lock_seconds"] and on_battery():
+            cfg["lock_seconds"] = cfg["battery_lock_seconds"]
         idle = xss.idle_seconds()
+        limits = [v for v in (cfg["lock_seconds"], cfg["blank_seconds"]) if v]
+        if limits and idle >= min(limits) - interval and not (locked or blanked) and inhibited():
+            held = time.monotonic()
+        idle = min(idle, time.monotonic() - held)  # count again from the end of the video
         if idle < 1.0 and (locked or blanked):
             locked = blanked = False  # the user is back: arm again
         if cfg["lock_seconds"] and not locked and idle >= cfg["lock_seconds"]:

@@ -37,6 +37,9 @@ key "Super+l"          nema-power lock
 key "Ctrl+Alt+Delete"  nema-power menu
 key "Ctrl+Alt+r"       icewm --restart
 
+# Clipboard history
+key "Super+v"          nema-clipboard show
+
 # Screenshots
 key "Print"            nema-screenshot full
 key "Shift+Print"      nema-screenshot area

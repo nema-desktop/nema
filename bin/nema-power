@@ -1,6 +1,6 @@
 #!/bin/sh
 # nema-power: lock, log out, suspend, restart or shut down.
-# Usage: nema-power {lock|logout|suspend|reboot|poweroff|menu} [--yes]
+# Usage: nema-power {lock|logout|suspend|reboot|poweroff|menu|profile} [--yes]
 
 set -u
 
@@ -15,14 +15,7 @@ confirm() {
 }
 
 do_lock() {
-    for cmd in "i3lock -c 233448" xsecurelock slock "xscreensaver-command -lock" \
-               "light-locker-command -l" "dm-tool lock" xflock4; do
-        # shellcheck disable=SC2086
-        set -- $cmd
-        if command -v "$1" >/dev/null 2>&1; then
-            exec "$@"
-        fi
-    done
+    command -v nema-lock >/dev/null 2>&1 && nema-lock && return 0
     notify "$(t "Cannot lock the screen")" "$(t "No screen locker found. Install i3lock.")"
     return 1
 }
@@ -33,7 +26,10 @@ action="${1:-}"
 case "$action" in
     lock)     do_lock ;;
     logout)   confirm "Log out of Nema Desktop?" && pkill -TERM -u "$(id -u)" -x icewm-session ;;
-    suspend)  systemctl suspend ;;
+    suspend)  # some lockers stay in the foreground, so lock in the background first
+              do_lock & sleep 1; systemctl suspend ;;
+    profile)  # power-saver | balanced | performance; without a name: show the current one
+              if [ -n "${2:-}" ]; then powerprofilesctl set "$2"; else powerprofilesctl get; fi ;;
     reboot)   confirm "Restart the computer now?" && systemctl reboot ;;
     poweroff|shutdown)
               confirm "Shut down the computer now?" && systemctl poweroff ;;
@@ -65,6 +61,6 @@ case "$action" in
         esac
         ;;
     *)
-        echo "Usage: nema-power {lock|logout|suspend|reboot|poweroff|menu} [--yes]" >&2
+        echo "Usage: nema-power {lock|logout|suspend|reboot|poweroff|menu|profile} [--yes]" >&2
         exit 2 ;;
 esac
