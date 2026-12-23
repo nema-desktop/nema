@@ -3,7 +3,7 @@ Operation = Install
 Operation = Upgrade
 Type = Package
 Target = icewm
-Target = nema-desktop
+Target = nema
 
 [Action]
 Description = Hiding the plain IceWM session from the login screen (Nema Desktop)...

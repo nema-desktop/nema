@@ -46,8 +46,11 @@ prepare_config() {
 
     chmod 0755 "$NEMA_CONF/icewm/startup" 2>/dev/null
     # After an upgrade: add the new default shortcuts to the user's keys file, drop a stale theme copy
-    if [ "$OLD_VERSION" != "$NEMA_VERSION" ] && command -v nema-fix >/dev/null 2>&1; then
-        NEMA_SHARE="$NEMA_SHARE" nema-fix --quiet || true
+    # (also when a package update ships new shortcuts under the same version number)
+    KEYS_SUM="$(cksum <"$NEMA_SHARE/defaults/icewm/keys" 2>/dev/null || true)"
+    if { [ "$OLD_VERSION" != "$NEMA_VERSION" ] || [ "$KEYS_SUM" != "$(cat "$NEMA_CONF/.keys-sum" 2>/dev/null)" ]; } \
+       && command -v nema-fix >/dev/null 2>&1; then
+        NEMA_SHARE="$NEMA_SHARE" nema-fix --quiet && printf '%s\n' "$KEYS_SUM" >"$NEMA_CONF/.keys-sum"
     fi
     printf '%s\n' "$NEMA_VERSION" >"$NEMA_CONF/version"
 }

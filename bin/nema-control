@@ -27,6 +27,11 @@ def lid_command(battery, mains):
     return ["pkexec", "sh", "-c", LID_SCRIPT, "sh", battery, mains]
 
 
+def terminal_command(action):
+    """Commands that need to talk to the user run in a terminal that stays open."""
+    return ["xterm", "-hold", "-e"] + {"update": ["sudo", "pacman", "-Syu"], "password": ["passwd"]}[action]
+
+
 def output(argv):
     try:
         return subprocess.run(argv, capture_output=True, text=True, timeout=5).stdout.strip()
@@ -69,10 +74,17 @@ def main():
     gi.require_version("Gtk", "3.0")
     from gi.repository import GLib, Gtk
 
-    win = Gtk.Window(title=t("الطاقة والوقت والأجهزة", "Power, time and devices"))
+    if "--socket" in sys.argv:    # a page inside Nema Settings
+        win = Gtk.Plug.new(int(sys.argv[sys.argv.index("--socket") + 1]))
+    else:
+        win = Gtk.Window(title=t("الطاقة والوقت والأجهزة", "Power, time and devices"))
     win.set_border_width(16)
     grid = Gtk.Grid(column_spacing=12, row_spacing=8)
-    win.add(grid)
+    scroll = Gtk.ScrolledWindow()
+    scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    scroll.set_propagate_natural_height(True)
+    scroll.add(grid)
+    win.add(scroll)
     row = [0]
 
     def add(label, widget):
@@ -140,6 +152,11 @@ def main():
     when = Gtk.Entry(placeholder_text="2026-12-22 14:30:00")
     add(t("ضبط يدوي", "Set manually"), when)
     add("", button(t("تغيير الوقت", "Change time"), lambda: run(["timedatectl", "set-time", when.get_text()])))
+
+    if shutil.which("xterm"):
+        for ar, en, action in (("تحديث النظام", "Update the system", "update"),
+                               ("تغيير كلمة السر", "Change password", "password")):
+            add("", button(t(ar, en), lambda a=action: subprocess.Popen(terminal_command(a), start_new_session=True)))
 
     for ar, en, program in TOOLS:
         if shutil.which(program):

@@ -28,6 +28,7 @@ case "$action" in
     logout)   confirm "Log out of Nema Desktop?" && pkill -TERM -u "$(id -u)" -x icewm-session ;;
     suspend)  # some lockers stay in the foreground, so lock in the background first
               do_lock & sleep 1; systemctl suspend ;;
+    sleep)    systemctl suspend || loginctl suspend ;;   # no lock: the caller decides
     profile)  # power-saver | balanced | performance; without a name: show the current one
               if [ -n "${2:-}" ]; then powerprofilesctl set "$2"; else powerprofilesctl get; fi ;;
     reboot)   confirm "Restart the computer now?" && systemctl reboot ;;

@@ -79,7 +79,14 @@ def merge_keys():
     if src is None or dst is None:
         return
     have = {key_combo(l) for l in dst.splitlines() if key_combo(l)}
-    missing = [l for l in src.splitlines() if key_combo(l) and key_combo(l) not in have]
+    # shortcuts offered before are not added again: the user may have deleted them on purpose
+    record = os.path.join(CONF, ".keys-offered")
+    offered = set((read(record) or "").splitlines())
+    shipped = {key_combo(l) for l in src.splitlines() if key_combo(l)}
+    missing = [l for l in src.splitlines() if key_combo(l) and key_combo(l) not in have | offered]
+    if not DRY:
+        with open(record, "w", encoding="utf-8") as f:
+            f.write("\n".join(sorted(shipped | offered)) + "\n")
     if not missing:
         return
     if not DRY:
