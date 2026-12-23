@@ -323,10 +323,18 @@ class Fix(Env):
         self.assertFalse(os.path.exists(os.path.join(self.conf, "nema.conf")))
 
 
-@unittest.skipUnless(shutil.which("xvfb-run") and os.path.exists("/usr/bin/python3.12"), "needs xvfb and system python with GTK")
+def gtk_python():
+    """A system python that can import GTK, whatever its version."""
+    for p in ("/usr/bin/python3", "/usr/bin/python3.12"):
+        if os.path.exists(p) and subprocess.run([p, "-c", "import gi"], capture_output=True).returncode == 0:
+            return p
+    return None
+
+
+@unittest.skipUnless(shutil.which("xvfb-run") and gtk_python(), "needs xvfb and system python with GTK")
 class Dialog(Env):
     def test_auto_choice(self):
-        r = subprocess.run(["xvfb-run", "-a", "/usr/bin/python3.12", os.path.join(BIN, "nema-power-dialog")],
+        r = subprocess.run(["xvfb-run", "-a", gtk_python(), os.path.join(BIN, "nema-power-dialog")],
                            env=dict(self.env, NEMA_DIALOG_AUTO="reboot"), capture_output=True, text=True, timeout=60)
         self.assertEqual(r.stdout.strip(), "reboot", r.stderr)
 

@@ -4,13 +4,13 @@ pkgver=1.7.0
 pkgrel=2
 pkgdesc="Nema Desktop: a lightweight, integrated X11 desktop for Helwan Linux"
 arch=('any')
-url="https://github.com/helwan-linux"
+url="https://github.com/nema-desktop"
 license=('GPL3')
 depends=(
     # Window manager and Helwan applications
     'icewm' 'nema-files' 'hel-terminal' 'hel-compress' 'hpi'
     # Session services
-    'picom' 'dunst' 'network-manager-applet' 'volumeicon' 'xdgmenumaker'
+    'picom' 'dunst' 'network-manager-applet' 'volumeicon'
     'polkit' 'polkit-gnome' 'dbus' 'glib2' 'procps-ng'
     # Nema components
     'nema-start' 'python' 'python-gobject' 'python-cairo' 'libxss'
@@ -20,7 +20,7 @@ depends=(
     # Portals (Flatpak file dialogs), secrets, user folders
     'xdg-desktop-portal' 'xdg-desktop-portal-gtk' 'gnome-keyring' 'xdg-user-dirs'
     # Super key, network editor
-    'xcape' 'nm-connection-editor'
+    'xcape' 'nm-connection-editor' 'pacman-contrib'
     # Fonts
     'ttf-dejavu'
 )
